@@ -55,6 +55,8 @@
 # Output defaults to <video-title>.showcqt{bar,low}.mp4 when not specified.
 
 set -euo pipefail
+export LC_NUMERIC=C
+script_dir=$(dirname "$(realpath "$0")")
 
 # ---------------------------------------------------------------------------
 # HELP
@@ -112,7 +114,12 @@ All flags and their defaults:
                         toward frequency resolution; lower toward transients.
   --basefreq N          Lowest frequency in Hz (default: approx. 20.015).
   --endfreq N           Highest frequency in Hz (default: approx. 20495.597).
-                        Custom ranges hide the fixed note labels.
+  --analysis NAME        classic, fast, bass or detail; independent of --quality
+  --window NAME          classic or adaptive (48 cycles, 12 ms floor, tc ceiling)
+  --attack N             CQT attack in seconds, 0-1 (default 0.033)
+  --axis MODE            auto, notes, hz or off (custom scales use generated notes)
+  --a4 HZ                concert pitch for note labels (default 440)
+  --temperament NAME     equal, just or pythagorean, rooted at A
   --hue N               hue rotation degrees on whole visualiser (default: 0)
   --left-hue N          hue for L channel (enables L/R split mode)
   --right-hue N         hue for R channel (enables L/R split mode)
@@ -167,7 +174,13 @@ background_arg=""
 output_arg=""
 overwrite=-n
 crf="" preset="" fps="" cqt_count="" fcount=""
-tc="0.33"
+analysis=""
+window=""
+tc=""
+attack="0.033"
+axis_mode=auto
+a4=440
+temperament=equal
 basefreq=""
 endfreq=""
 frame_time="30"
@@ -213,6 +226,12 @@ while true; do
         --count)       cqt_count="$2";       shift 2 ;;
         --fcount)      fcount="$2";          shift 2 ;;
         --tc)          tc="$2";              shift 2 ;;
+        --analysis)    analysis="$2";        shift 2 ;;
+        --window)      window="$2";          shift 2 ;;
+        --attack)      attack="$2";          shift 2 ;;
+        --axis)        axis_mode="$2";       shift 2 ;;
+        --a4)          a4="$2";              shift 2 ;;
+        --temperament) temperament="$2";     shift 2 ;;
         --basefreq)    basefreq="$2";        shift 2 ;;
         --endfreq)     endfreq="$2";         shift 2 ;;
         --quality)     quality="$2";         shift 2 ;;
@@ -251,11 +270,38 @@ esac
 crf=${crf:-${defaults[0]}}
 preset=${preset:-${defaults[1]}}
 fps=${fps:-${defaults[2]}}
-cqt_count=${cqt_count:-${defaults[3]}}
-fcount=${fcount:-${defaults[4]}}
+case "$analysis" in
+    "")       dsp=("${defaults[3]}" "${defaults[4]}" 0.33 classic) ;;
+    classic)  dsp=(1 0 0.33 classic) ;;
+    fast)     dsp=(1 1 0.17 adaptive) ;;
+    bass)     dsp=(2 2 0.66 adaptive) ;;
+    detail)   dsp=(6 2 1.0 adaptive) ;;
+    *) echo "Error: --analysis must be classic|fast|bass|detail" >&2; exit 1 ;;
+esac
+cqt_count=${cqt_count:-${dsp[0]}}
+fcount=${fcount:-${dsp[1]}}
+tc=${tc:-${dsp[2]}}
+window=${window:-${dsp[3]}}
 
 die() { echo "Error: $*" >&2; exit 1; }
 is_url() { [[ $1 == http://* || $1 == https://* ]]; }
+
+case "$window" in
+    classic) tlength='st(0,0.17); 384*tc / (384 / ld(0) + tc*f /(1-ld(0))) + 384*tc / (tc*f / ld(0) + 384 /(1-ld(0)))' ;;
+    adaptive) tlength='min(tc,max(0.012,48/f))' ;;
+    *) die "Unknown window: $window" ;;
+esac
+case "$temperament" in equal|just|pythagorean) ;; *) die "Unknown temperament: $temperament" ;; esac
+case "$axis_mode" in
+    auto)
+        if [[ -n $basefreq$endfreq || $a4 != 440 || $temperament != equal ]]; then
+            axis_mode=notes
+        fi ;;
+    notes|hz|off) ;;
+    *) die "Unknown axis: $axis_mode" ;;
+esac
+basefreq=${basefreq:-20.01523126408007475}
+endfreq=${endfreq:-20495.59681441799654}
 
 url_mode=0
 if [[ -n $background_arg ]]; then
@@ -324,7 +370,7 @@ fi
 dimensions=$(python3 - "$canvas_h" "$sono_h" "$fps" "$crf" "$cqt_count" "$fcount" \
     "$tc" "$basefreq" "$endfreq" "$bar_gain" "$sono_gain" "$bg_contrast" \
     "$bg_blur" "$bg_opacity" "$hue" "$left_hue" "$right_hue" "$frame_time" \
-    "$trim_start" "$trim_len" <<'PY'
+    "$trim_start" "$trim_len" "$attack" "$a4" <<'PY'
 import math
 import re
 import sys
@@ -340,7 +386,7 @@ def even(value):
     return round(value) + round(value) % 2
 
 (height, sono, fps, crf, count, fcount, tc, base, end, bar_gain, sono_gain,
- contrast, blur, opacity, hue, left, right, frame, start, length) = sys.argv[1:]
+ contrast, blur, opacity, hue, left, right, frame, start, length, attack, a4) = sys.argv[1:]
 height = int(height)
 axis = even(height * 32 / 1080)
 panel = number("sono-h", sono or str(even(height / 6)), 0, height - axis - 2, True)
@@ -355,8 +401,10 @@ number("crf", crf, 0, 51)
 number("count", count, 1, 30, True)
 number("fcount", fcount, 0, 10, True)
 number("tc", tc, 0.002, 1)
-low = number("basefreq", base or "20.01523126408007475", 10, 100000)
-high = number("endfreq", end or "20495.59681441799654", 10, 100000)
+number("attack", attack, 0, 1)
+number("a4", a4, 10, 100000)
+low = number("basefreq", base, 10, 100000)
+high = number("endfreq", end, 10, 100000)
 if low >= high:
     sys.exit("Error: --basefreq must be lower than --endfreq")
 number("bar-gain", bar_gain, 1, 7)
@@ -717,9 +765,17 @@ audio_in="
 # Otherwise a single showcqt is used with the optional --hue rotation.
 
 # Common showcqt parameter block (size and axis_h are mode-dependent).
-axis_options="axisfile=data\\\\:'$axis'"
-if [[ -n $basefreq || -n $endfreq ]]; then
-    axis_options="axis=0${basefreq:+:basefreq=$basefreq}${endfreq:+:endfreq=$endfreq}"
+axis_options="basefreq=$basefreq:endfreq=$endfreq"
+if [[ $axis_mode == off ]]; then
+    axis_options+=":axis=0"
+else
+    if [[ $axis_mode != auto ]]; then
+        axis_h=$low_axis_h
+        [[ $mode == bar ]] && axis_h=$bar_axis_h
+        axis=$(python3 "$script_dir/showcqt_art.py" axis "$canvas_w" "$axis_h" \
+            "$basefreq" "$endfreq" "$axis_mode" "$a4" "$temperament")
+    fi
+    axis_options+=":axisfile=data\\\\:'$axis'"
 fi
 _showcqt_params() {
     local sz="$1" axh="$2"
@@ -738,8 +794,8 @@ _showcqt_params() {
             bar_t       = 0.5:
             ${axis_options}:
             tc          = ${tc}:
-            attack      = 0.033:
-            tlength     = 'st(0,0.17); 384*tc / (384 / ld(0) + tc*f /(1-ld(0))) + 384*tc / (tc*f / ld(0) + 384 /(1-ld(0)))',
+            attack      = ${attack}:
+            tlength     = '${tlength}',
         format  = rgb24,
         format  = gbrp"
 }

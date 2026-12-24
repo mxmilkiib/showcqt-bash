@@ -1,0 +1,62 @@
+"""Generate small visual assets at the final canvas resolution."""
+
+import base64
+import io
+import math
+import sys
+
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:
+    sys.exit("Generated axes and palettes require Python Pillow")
+
+
+RATIOS = {
+    "equal": [2 ** (n / 12) for n in range(12)],
+    "just": [1, 16/15, 9/8, 6/5, 5/4, 4/3, 45/32, 3/2, 8/5, 5/3, 9/5, 15/8],
+    "pythagorean": [1, 2187/2048, 9/8, 32/27, 81/64, 4/3, 729/512, 3/2,
+                    6561/4096, 27/16, 16/9, 243/128],
+}
+
+
+def ticks(low, high, mode, a4, temperament):
+    if mode == "hz":
+        for decade in range(1, 6):
+            for n in range(1, 10):
+                hz = n * 10 ** decade
+                yield hz, f"{hz / 1000:g}k" if hz >= 1000 else str(hz), n in (1, 2, 5)
+        return
+    names = "A A# B C C# D D# E F F# G G#".split()
+    for octave in range(math.floor(math.log2(low / a4)), math.ceil(math.log2(high / a4)) + 1):
+        for i, ratio in enumerate(RATIOS[temperament]):
+            label = names[i] + str(4 + octave + (i >= 3))
+            yield a4 * 2 ** octave * ratio, label, i in (0, 3)
+
+
+def axis(width, height, low, high, mode, a4, temperament):
+    image = Image.new("LA", (width, height), (0, 70))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype("DejaVuSansMono.ttf", max(10, int(height * 0.42)))
+    labels = []
+    for hz, label, major in ticks(low, high, mode, a4, temperament):
+        if not low <= hz <= high:
+            continue
+        x = round((width - 1) * math.log(hz / low) / math.log(high / low))
+        draw.line((x, 0, x, height // (5 if major else 9)), (255, 255 if major else 130))
+        labels.append((not major, x, label))
+    # Reserve space for A and C before fitting intervening labels.
+    spans = []
+    for minor, x, label in sorted(labels):
+        radius = draw.textlength(label, font=font) / 2 + 3
+        if x < radius or x + radius >= width or any(abs(x - p) < radius + r for p, r in spans):
+            continue
+        draw.text((x, height * 0.59), label, (255, 175 if minor else 255), font=font, anchor="mm")
+        spans.append((x, radius))
+    return image
+
+
+if __name__ == "__main__":
+    _, command, w, h, lo, hi, mode, reference, scale = sys.argv
+    png = io.BytesIO()
+    axis(int(w), int(h), float(lo), float(hi), mode, float(reference), scale).save(png, "PNG")
+    print("image/png;base64," + base64.b64encode(png.getvalue()).decode("ascii"))
