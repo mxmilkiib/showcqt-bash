@@ -76,6 +76,9 @@ Workflows:
   --profile NAME        first flag; read named settings before CLI overrides
   --batch FILE          first flag; tab-separated background, audio and output
   --dry-run             print a network-free plan, without downloads or rendering
+  --estimate            measure a two-second sample and estimate size and time
+  --preview             play up to six seconds, then ask before encoding
+  --benchmark           time cumulative stages on a two-second sample
 
 Modes (default: --low):
   --low    Bar, axis and sonogram over background.
@@ -180,7 +183,7 @@ if [[ ${1:-} == --profile ]]; then
         [[ -z $opt || $opt == \#* ]] && continue
         [[ $opt == --* && -z $extra ]] || die "Expected one option per line in $profile"
         case "$opt" in
-            --overwrite|--test|--background|--output|--batch|--profile|--preview|--sheet|--estimate|--dry-run|--print-cmd|--help|--)
+            --overwrite|--test|--background|--output|--batch|--profile|--preview|--sheet|--estimate|--benchmark|--dry-run|--print-cmd|--help|--)
                 die "Not a render setting: $opt" ;;
         esac
         profile_args+=("$opt")
@@ -231,6 +234,9 @@ frame_time="30"
 use_cache=1
 print_cmd=0
 dry_run=0
+estimate=0
+preview=0
+benchmark=0
 trim=0
 trim_start=""
 trim_len=""
@@ -238,7 +244,7 @@ trim_len=""
 # Consume all leading flags before the positional arguments.
 while true; do
     case "${1:-}" in
-        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--) ;;
+        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--) ;;
         --*|-o)
             if [[ -z "${2:-}" || "$2" == --* ]]; then
                 echo "Error: missing value or unknown option: $1" >&2
@@ -291,6 +297,9 @@ while true; do
         --no-cache)    use_cache=0;          shift ;;
         --print-cmd)   print_cmd=1;          shift ;;
         --dry-run)     dry_run=1;            shift ;;
+        --estimate)    estimate=1;           shift ;;
+        --preview)     preview=1;            shift ;;
+        --benchmark)   benchmark=1;          shift ;;
         --trim)        trim=1;               shift ;;
         --trim-start)  trim_start="$2"; trim=1; shift 2 ;;
         --trim-len)    trim_len="$2";  trim=1; shift 2 ;;
@@ -336,7 +345,7 @@ fcount=${fcount:-${dsp[1]}}
 tc=${tc:-${dsp[2]}}
 window=${window:-${dsp[3]}}
 
-(( dry_run + print_cmd <= 1 )) || die "Choose --dry-run or --print-cmd"
+(( dry_run + print_cmd + estimate + preview + benchmark <= 1 )) || die "Choose only one workflow"
 is_url() { [[ $1 == http://* || $1 == https://* ]]; }
 
 if [[ -n $left_hue$right_hue ]]; then
@@ -422,11 +431,12 @@ fi
 check_output() {
     [[ $1 != -* ]] || die "Prefix output names starting with '-' with ./"
     [[ ! $1 -ef $input && ! $1 -ef $background ]] || die "Output aliases an input: $1"
-    [[ $dry_run == 1 || $overwrite == -y || ! -e $1 ]] || die "Output exists: $1 (use --overwrite)"
+    [[ $dry_run == 1 || $estimate == 1 || $benchmark == 1 || $overwrite == -y || ! -e $1 ]] || die "Output exists: $1 (use --overwrite)"
 }
 [[ -z $output_arg ]] || check_output "$output_arg"
 
 deps=(ffmpeg ffprobe python3 gawk)
+(( ! preview )) || deps+=(ffplay)
 remote=0
 if is_url "$background" || is_url "$input"; then
     remote=1
@@ -1092,21 +1102,58 @@ fi
 
 # Build the full ffmpeg argument list so --print-cmd can display it cleanly.
 # Trim flags are placed before the audio -i so ffmpeg seeks efficiently.
-ffmpeg_cmd=(
-    ffmpeg "$overwrite" -abort_on empty_output_stream
+inputs=(
     "${loop_flag[@]}"
     -i "$background"
     "${trim_flags[@]}"
     -i "$input"
     "${palette_input[@]}"
-    -filter_complex "$filter_complex"
+)
+encoding=(
     "${audio_flags[@]}"
     "${video_flags[@]}"
     -map '[vo]' -map '[ao]' -shortest
     -colorspace bt709 -color_range tv
     -color_primaries bt709 -color_trc bt709
-    "$output"
 )
+ffmpeg_cmd=(ffmpeg "$overwrite" -abort_on empty_output_stream "${inputs[@]}"
+    -filter_complex "$filter_complex" "${encoding[@]}" "$output")
+
+if (( estimate || preview || benchmark )); then
+    sample="$tmpdir/sample.$extension"
+    limit=2
+    (( ! preview )) || limit=6
+    measure_stage() {
+        local stage=$1 start=$EPOCHREALTIME
+        shift
+        ffmpeg -v error -nostdin -abort_on empty_output_stream "${inputs[@]}" -t "$limit" "$@"
+        elapsed=$(awk -v start="$start" -v end="$EPOCHREALTIME" 'BEGIN {printf "%.3f", end-start}')
+        printf '%s: %ss\n' "$stage" "$elapsed"
+    }
+    if (( benchmark )); then
+        measure_stage 'Audio + EQ' -filter_complex "$audio_in,$firequalizer [eq]" \
+            -map '[ao]' -map '[eq]' -f null -
+        measure_stage 'Through spectrum + styling' \
+            -filter_complex "$palette_graph $audio_in,$firequalizer,$showcqt [vis]" \
+            -map '[ao]' -map '[vis]' -r "$fps" -fps_mode cfr -f null -
+        measure_stage 'Through compositing + conversion' -filter_complex "$filter_complex" \
+            -map '[ao]' -map '[vo]' -r "$fps" -fps_mode cfr -f null -
+    fi
+    measure_stage 'Through encode + mux' -filter_complex "$filter_complex" "${encoding[@]}" "$sample"
+    sample_duration=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$sample")
+    awk -v total="$duration" -v clip="$sample_duration" -v bytes="$(stat -c %s "$sample")" \
+        -v wall="$elapsed" 'BEGIN {
+            printf "Sample: %.3fs, %.2f MiB\n", clip, bytes/1048576
+            if (total > 0 && clip > 0)
+                printf "Estimate for %.2fs: %.1fs wall time, %.2f MiB (includes startup)\n",
+                    total, wall*total/clip, bytes*total/clip/1048576
+        }'
+    (( preview )) || exit 0
+    ffplay -v error -autoexit -window_title "showcqt preview" "$sample"
+    read -r -p "Encode $output? [y/N] " answer || exit 0
+    [[ $answer == y || $answer == Y ]] || exit 0
+    check_output "$output"
+fi
 
 if [[ "$print_cmd" -eq 1 ]]; then
     # Print each argument quoted for easy copy-paste, then exit.
