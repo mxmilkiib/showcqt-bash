@@ -114,7 +114,7 @@ stack="
 merge_alpha="
     mergeplanes =
         format  = gbrap:
-        mapping = 0x00010200
+        map0p=0:map1p=1:map2p=2:map3p=0
 "
 
 filter_complex="

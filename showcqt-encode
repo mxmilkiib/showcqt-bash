@@ -794,7 +794,7 @@ if [[ "$mode" == "bar" ]]; then
         vflip [vstack2];
 
         [vstack][vstack2]
-        vstack
+        vstack,
     "
 else
     stack=""
@@ -814,7 +814,7 @@ fi
 merge_alpha="
     mergeplanes =
         format  = gbrap:
-        mapping = 0x00010200
+        map0p=0:map1p=1:map2p=2:map3p=0
 "
 
 # ---------------------------------------------------------------------------
@@ -822,15 +822,13 @@ merge_alpha="
 # ---------------------------------------------------------------------------
 
 # Bar mode inserts the stack step between showcqt and the split; low mode
-# omits it (stack is empty string, which ffmpeg ignores as a no-op label).
-
-if [[ "$mode" == "bar" ]]; then
-    filter_complex="
+# omits both the stack and its trailing comma.
+filter_complex="
         $background_in [overlay_image];
         $audio_in,
         $firequalizer,
         $showcqt,
-        $stack,
+        $stack
         split [overlay_base],
         $merge_alpha [overlay_top];
 
@@ -846,30 +844,7 @@ if [[ "$mode" == "bar" ]]; then
         scale                   =
             out_color_matrix    = bt709,
         format                  = yuv420p [vo]
-    "
-else
-    filter_complex="
-        $background_in [overlay_image];
-        $audio_in,
-        $firequalizer,
-        $showcqt,
-        split [overlay_base],
-        $merge_alpha [overlay_top];
-
-        [overlay_base][overlay_image]
-        overlay                 =
-            format              = gbrp [overlay_middle];
-
-        [overlay_middle][overlay_top]
-        overlay                 =
-            format              = gbrp:
-            alpha               = premultiplied,
-
-        scale                   =
-            out_color_matrix    = bt709,
-        format                  = yuv420p [vo]
-    "
-fi
+"
 
 # ---------------------------------------------------------------------------
 # ENCODE
