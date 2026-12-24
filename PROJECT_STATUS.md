@@ -25,22 +25,23 @@ turned up in the active scripts. The backlog below comes from this assessment.
 
 All three use Bash and FFmpeg with `showcqt`, `firequalizer`, libx264 and
 AAC. The combined script also needs FFprobe, Python 3, GNU awk and standard
-Unix utilities. URL downloads need yt-dlp. See [CLI help](showcqt-encode#L63-L140).
+Unix utilities. URL downloads need yt-dlp. Pillow and DejaVu fonts support
+generated artwork. See [CLI help](showcqt-encode#L65-L167).
 The combined low preset is not visually identical to the legacy one: at HD
 it defaults to a 180 px sonogram and one transform per frame instead of three.
 
-The [output guard](showcqt-encode#L278-L283) refuses existing outputs unless
+The [output guard](showcqt-encode#L449-L454) refuses existing renders unless
 `--overwrite` is explicit. `--print-cmd` skips the final encode, not URL preparation.
 
 ## Repairs and evidence
 
 - Reconstructed the bar script's missing 89-line prefix using the matching
   Git version and February backup. The surviving tail was intact. Relative
-  to Git, only the usage name, input selection and removal of `afifo` differ.
+  to upstream, the usage name, input selection, plane mapping and removal of `afifo` differ.
 - Removed the unavailable `afifo` filter from both legacy graphs. All three
   scripts now select video from input 0 and audio from input 1, even when the
   background has its own soundtrack.
-- Fixed the [stereo graph](showcqt-encode#L761-L782): each channel now feeds
+- Fixed the [stereo graph](showcqt-encode#L967-L993): each channel now feeds
   its own stereo pair instead of asking `amerge` for an unconnected input.
   Derived the mirror crop from the target height to avoid two extra portrait rows.
 - Made individual flags override quality presets in either order, honoured
@@ -60,11 +61,12 @@ The [output guard](showcqt-encode#L278-L283) refuses existing outputs unless
 | Missing arguments, unknown flag, bad resolution, preset overrides, simulated downloader failure | Expected errors or requested values |
 
 Those initial MP4 checks used in-memory output. Follow-up tests wrote real MP4
-files to temporary storage. [Five integration tests](test_render.py#L61-L148)
+files to temporary storage. [Seven integration tests](test_render.py#L63-L195)
 cover decoded tone frequency, short and silent backgrounds, mono input,
-spectral placement, output guards and actual yt-dlp requests to a local server.
+spectral placement, output guards, sheets, offline plans, 10-bit black levels,
+stereo separation, decoded FLAC equality and yt-dlp requests to a local server.
 The [CI workflow](.github/workflows/render.yml) targets Ubuntu 24.04;
-hosted CI has not run. No fresh third-party service downloads were needed.
+hosted CI has not run. The tests do not need external downloads.
 
 Additional local checks:
 
@@ -73,22 +75,25 @@ Additional local checks:
 - Short frame checksum sequences matched before and after the plane mapping
   and graph refactor in all four paths (two combined, two standalone).
 - Existing media, backups and local renders remain outside version control.
+- Two-job batch with spaces in filenames, rejection of existing destinations,
+  Bash/Zsh completion candidates and declining a preview with dummy SDL
+  drivers passed. Graphical playback has not been assessed interactively.
 
 ## Prioritised backlog
 
 | Priority | Work | Done when |
 | --- | --- | --- |
 | P0 - complete | Version combined encoder and legacy fixes. | [Ignore rules](.gitignore) exclude local snapshots, video-ID downloads and default renders. |
-| P1 - complete | Disambiguate [URL arguments](showcqt-encode#L258-L276) and protect outputs. | Explicit `--background`, `-o` and `--overwrite`; tests reject aliases and accidental replacement. |
+| P1 - complete | Disambiguate [URL arguments](showcqt-encode#L397-L411) and protect outputs. | Explicit `--background`, `-o` and `--overwrite`; tests reject aliases and accidental replacement. |
 | P1 - local pass | Run automated checks on another FFmpeg version. | Confirm the first hosted CI run before claiming compatibility with FFmpeg 6.1. |
 | P1 - external | Obtain permission covering the original code and embedded PNGs. | [Provenance](README.md#provenance) recorded. No upstream licence found. No contact or licence grant assumed. |
-| P2 - complete | Exercise short videos, missing streams, fresh downloads, interrupted cache entries and bypass. | [Cache publication](showcqt-encode#L398-L468) uses same-filesystem renames and stream checks. No unrelated fallback video. |
-| P2 - complete | Check UHD, long tracks, unequal lengths, mono, custom ranges and invalid dimensions. | Validate before download. Use exact FFmpeg defaults and [hide misleading fixed labels](showcqt-encode#L720-L723) for custom ranges. |
+| P2 - complete | Exercise short videos, missing streams, fresh downloads, interrupted cache entries and bypass. | [Cache publication](showcqt-encode#L602-L671) uses same-filesystem renames and stream checks. No unrelated fallback video. |
+| P2 - complete | Check UHD, long tracks, unequal lengths, mono, custom ranges and invalid dimensions. | Validate before download. Use exact FFmpeg defaults and [generate calibrated axes](showcqt-encode#L924-L935) for custom ranges. |
 | P3 - complete | Keep legacy commands standalone. Replace deprecated `mergeplanes` mapping and consolidate the primary graph. | Short reference checksums match. |
 
-## What to try next
+## Precision experiments
 
-**1. Measure bass separation and transient response together.** At HD the
+**Original timeclamp sweep.** At HD the
 default ten-octave display spans 16 pixels per semitone. The following
 observations use 1.5 s sine waves on black, `--bar --quality preview`,
 sampling at 0.75 s. Values count columns reaching 90% of the maximum summed
@@ -103,31 +108,67 @@ luminance in the 16 rows immediately above the axis.
 
 At 55 Hz, 0.66 s narrowed the bright region to one semitone, but also reduced
 its peak luminance. This measures the rendered image, not the transform's
-true resolving power. Test simultaneous notes one semitone apart, then
-measure onset delay and decay with a gated tone before changing defaults.
-Compare matched brightness, render time and peak separation. Keep analysis
-settings independent of codec presets so a preview can predict the final look.
+true resolving power. This motivated a separate analysis preset, not a
+global change in defaults.
 
-**2. Make custom ranges readable.** Generate ticks at logarithmic note
-positions for the requested range and canvas width. Start with octave labels
-and A4, then add denser markings only where they fit. Verify using the
-[peak-position test](test_render.py#L85-L106). Retain the original artwork
-for the standard range.
+**Follow-up:** [measure.py](measure.py#L20-L62) uses a different signal
+level, time sample and strip reduction. Compare columns within this table,
+not absolute widths with the earlier sweep. Both runs used legacy weighting,
+30 fps, a black background and the preview encoder.
 
-**3. Make previews cheaper to compare.** Add a single-frame contact sheet
-at one timestamp comparing two or three analysis settings. Print effective
-dimensions, frequency bins, source selection and estimated output duration
-before an expensive render. Separate a network-free plan from `--print-cmd`,
-whose temporary inputs currently expire after exit.
+| Rendered metric | Classic | Bass |
+| --- | ---: | ---: |
+| 55 Hz width at 90% brightness | 16 px | 12 px |
+| 55 Hz level at expected column (8-bit) | 49 | 35 |
+| Dip between 55 Hz and the next semitone | 0% | 10.9% |
+| 440 Hz gate onset offset / tail | 33 / 33 ms | 33 / 33 ms |
+| Single-sample impulse tail at boosted gamma | 100 ms | 167 ms |
+| Mean sweep peak error | 11.42 px | 12.92 px |
+
+The bass preset produced a visible dip between adjacent tones, but the
+impulse lasted two frames longer and the sweep tracked slightly worse.
+The level difference matters. The next precision experiment should match
+brightness and repeat over multiple starting phases and sample rates.
+
+The [axis generator](showcqt_art.py#L23-L64) draws logarithmic ticks and
+prioritises A and C labels. The standard auto scale retains the original PNGs.
+The [peak-position test](test_render.py#L87-L108) measures placement without
+relying on the label pixels. [Network-free plans](showcqt-encode#L561-L586)
+and [contact sheets](showcqt-encode#L1125-L1153) implement the preview work.
+
+## Real track and performance
+
+The [UK speed garage example](README.md#uk-speed-garage-example) uses a
+12-second section of Diamond Cuts' *The Elbow Shuffle* selected for strong
+28-100 Hz energy. Dominant one-second bins varied from about 39 to 77 Hz.
+The first render exposed sub-bass attenuation in the legacy EQ. The garage
+profile now uses flat weighting; both renders had identical decoded audio
+hashes. The final MP4 decoded without error: 1920x1080, 360 frames, 30 fps,
+12.000 s each of video and audio, 3,113,406 bytes.
+
+One local two-second sample with the garage profile and CRF 19:
+
+| Cumulative stage | Wall time |
+| --- | ---: |
+| Audio and weighting | 0.054 s |
+| Include split CQT and styling | 0.733 s |
+| Include compositing and colour conversion | 0.982 s |
+| Include video/audio encoding and muxing | 1.140 s |
+
+Each stage starts a new process. The sample predicted 6.8 s and 4.51 MiB;
+the final run reported 2.47x playback speed (about 4.9 s) and 2.97 MiB.
+Short samples overrepresent startup and keyframes. Profile the two CQT
+instances and the palette pass separately before prioritising GPU encoding.
+No hardware acceleration claim follows from these CPU timings.
 
 ## Duplication relevant to maintenance
 
 - The embedded PNG payloads are identical per mode: [legacy bar](showcqtbar-encode#L15-L57)
-  and [combined bar](showcqt-encode#L551-L593), [legacy low](showcqtlow-encode#L15-L55)
-  and [combined low](showcqt-encode#L596-L636). The two modes use different images.
+  and [combined bar](showcqt-encode#L755-L797), [legacy low](showcqtlow-encode#L15-L55)
+  and [combined low](showcqt-encode#L800-L840). The two modes use different images.
 - The equaliser blocks are identical in [bar](showcqtbar-encode#L59-L66),
-  [low](showcqtlow-encode#L57-L64) and [combined](showcqt-encode#L648-L655).
-- Both modes now use [one combined graph](showcqt-encode#L821-L847)
+  [low](showcqtlow-encode#L57-L64) and [combined](showcqt-encode#L852-L859).
+- Both modes now use [one combined graph](showcqt-encode#L1045-L1078)
   with an optional mirror stack. Only the stack differs between the
   legacy [bar](showcqtbar-encode#L120-L141)
   and [low](showcqtlow-encode#L105-L125) graph assembly, not their CQT settings.
