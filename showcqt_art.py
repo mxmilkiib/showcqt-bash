@@ -22,6 +22,11 @@ RATIOS = {
 
 def ticks(low, high, mode, a4, temperament):
     if mode == "hz":
+        if high < 2 * low:
+            step = 10 ** math.floor(math.log10((high - low) / 4))
+            for n in range(math.ceil(low / step), math.floor(high / step) + 1):
+                yield n * step, f"{n * step:g}", n % 5 == 0
+            return
         for decade in range(1, 6):
             for n in range(1, 10):
                 hz = n * 10 ** decade
@@ -38,12 +43,15 @@ def axis(width, height, low, high, mode, a4, temperament):
     image = Image.new("LA", (width, height), (0, 70))
     draw = ImageDraw.Draw(image)
     font = ImageFont.truetype("DejaVuSansMono.ttf", max(10, int(height * 0.42)))
+    note_spacing = width / (12 * math.log2(high / low))
     labels = []
     for hz, label, major in ticks(low, high, mode, a4, temperament):
         if not low <= hz <= high:
             continue
         x = round((width - 1) * math.log(hz / low) / math.log(high / low))
         draw.line((x, 0, x, height // (5 if major else 9)), (255, 255 if major else 130))
+        if mode == "notes" and not major and note_spacing < draw.textlength("C#4", font=font) + 6:
+            continue
         labels.append((not major, x, label))
     # Reserve space for A and C before fitting intervening labels.
     spans = []
