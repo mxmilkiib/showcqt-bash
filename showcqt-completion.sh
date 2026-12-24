@@ -22,6 +22,7 @@ _showcqt_complete() {
         --axis) choices="auto notes hz off" ;;
         --temperament) choices="equal just pythagorean" ;;
         --window) choices="classic adaptive" ;;
+        --weighting) choices="legacy flat" ;;
         --palette) choices="original tide ember neon" ;;
         --depth) choices="8 10" ;;
         --audio) choices="aac flac" ;;

@@ -113,8 +113,9 @@ All flags and their defaults:
   --depth 8|10          compositing and H.264 output depth (default 8)
   --audio aac|flac      FLAC preserves input channels and uses Matroska
   --archive             10-bit 4:4:4 FFV1 and FLAC in Matroska
-  --bar-gain N          showcqt bar brightness gain (default: 2)
-  --sono-gain N         showcqt sonogram brightness gain (default: 4)
+  --bar-gain N          showcqt bar gamma (default: 2)
+  --sono-gain N         showcqt sonogram gamma (default: 4)
+  --weighting MODE      legacy visual EQ or flat for unweighted bass (default legacy)
   --sono-h N            even sonogram panel height px, --low only
                         (default: canvas_h/6)
   --count N             CQT transform passes averaged per frame (default: 1).
@@ -208,6 +209,7 @@ left_hue=""
 right_hue=""
 stereo=""
 palette=original
+weighting=legacy
 decay=0
 persistence=1
 depth=""
@@ -271,6 +273,7 @@ while true; do
         --right-hue)   right_hue="$2";       shift 2 ;;
         --stereo)      stereo="$2";          shift 2 ;;
         --palette)     palette="$2";         shift 2 ;;
+        --weighting)   weighting="$2";       shift 2 ;;
         --decay)       decay="$2";           shift 2 ;;
         --persistence) persistence="$2";     shift 2 ;;
         --depth)       depth="$2";           shift 2 ;;
@@ -360,6 +363,7 @@ if [[ -n $left_hue$right_hue ]]; then
 fi
 stereo=${stereo:-mix}
 case "$stereo" in mix|overlay|split) ;; *) die "Unknown stereo mode: $stereo" ;; esac
+case "$weighting" in legacy|flat) ;; *) die "Unknown weighting: $weighting" ;; esac
 case "$palette" in
     original) stops="" ;;
     tide) stops=6CFFCE,38CBFF,988BFF,FFD3AB ;;
@@ -564,7 +568,7 @@ if (( dry_run )); then
     printf 'Audio: %s\nBackground: %s\n' "$input" "$background"
     printf 'Canvas: %sx%s %s fps, %s-bit %s, %s / %s\n' "$canvas_w" "$canvas_h" "$fps" "$depth" "$mode" "${video_flags[1]}" "$audio_codec"
     printf 'Analysis: %s, %s bins, %s passes, tc=%s, %s-%s Hz, %s axis\n' "$window" "$bins" "$cqt_count" "$tc" "$basefreq" "$endfreq" "$axis_mode"
-    printf 'Style: %s, %s stereo, decay=%s, persistence=%s\n' "$palette" "$stereo" "$decay" "$persistence"
+    printf 'Style: %s, %s stereo, %s weighting, decay=%s, persistence=%s\n' "$palette" "$stereo" "$weighting" "$decay" "$persistence"
     awk -v d="$duration" -v trim="$trim" -v start="$trim_start" -v len="$trim_len" '
         BEGIN {
             if (d+0 <= 0) {print "Duration: unknown"; exit}
@@ -840,8 +844,8 @@ fi
 # FIREQUALIZER — frequency-dependent loudness compensation
 # ---------------------------------------------------------------------------
 
-# Applies a shelving curve that compensates for the ear's reduced sensitivity
-# at low frequencies (roughly following the equal-loudness contour).
+# The legacy curve attenuates bass to approximate the ear's reduced
+# sensitivity at low frequencies. Flat weighting keeps sub-bass visible.
 # This affects only the visualisation path; the audio output is split off
 # before this filter so the encoded audio remains unprocessed.
 
@@ -853,6 +857,7 @@ firequalizer="
         zero_phase  = on:
         fft2        = on
 "
+[[ $weighting == legacy ]] || firequalizer=anull
 
 # ---------------------------------------------------------------------------
 # BACKGROUND INPUT
