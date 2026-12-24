@@ -72,8 +72,7 @@ audio_in="
         channel_layouts = stereo,
     asplit [ao],
     atrim               =
-        start_pts       = 0,
-    afifo
+        start_pts       = 0
 "
 
 showcqt="
