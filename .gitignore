@@ -15,3 +15,9 @@
 /*.showcqtwaterfall.png
 /examples/the-elbow-shuffle*.png
 /examples/the-elbow-shuffle*.mp4
+
+# instant-grep index
+.ig/
+
+# Python bytecode
+__pycache__/
