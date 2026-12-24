@@ -854,8 +854,8 @@ filter_complex="
 # Video: x264, CRF and preset are tunable via --crf / --preset.
 # -movflags faststart moves the moov atom to the front for web streaming.
 # -stream_loop -1 loops a static background image for the full audio duration.
-# For a video background (--yt-bg) looping is omitted; ffmpeg stops when the
-# shorter of the two streams ends.
+# For a video background (--yt-bg), overlay holds its final frame if the
+# video ends first. The audio determines the duration.
 
 if [[ "$yt_bg" -eq 0 ]]; then
     loop_flag=(-stream_loop -1)
@@ -863,18 +863,25 @@ else
     loop_flag=()
 fi
 
-# --trim: seek to 1/3 of the track duration (or --trim-start) and encode
-# --trim-len seconds only.  The seek is applied to the audio input; the
-# background image loop is unaffected (it starts from frame 0 regardless).
+# Use fractional seconds for the seek and the progress denominator.
+duration=0
+if (( ! print_cmd )) || [[ $trim == 1 && -z $trim_start ]]; then
+    duration=$(ffprobe -v error -show_entries format=duration \
+        -of default=noprint_wrappers=1:nokey=1 "$input" | awk '{print $1+0}')
+fi
+
+# Seek one third into the track unless given an explicit start. Only a
+# background from the same URL shares the audio timeline.
 trim_flags=()
 if [[ "$trim" -eq 1 ]]; then
     if [[ -z "$trim_start" ]]; then
-        track_dur="$(ffprobe -v error -show_entries format=duration \
-            -of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null \
-            | awk '{print int($1)}')"
-        [[ -z "$track_dur" || "$track_dur" -le 0 ]] && track_dur=180
-        trim_start=$(( track_dur / 3 ))
+        trim_start=$(awk -v dur="$duration" 'BEGIN {printf "%.6f", dur/3}')
     fi
+    duration=$(awk -v dur="$duration" -v start="$trim_start" -v len="$trim_len" '
+        BEGIN {
+            if (dur > 0 && start >= dur) exit 1
+            print (dur > start && dur - start < len ? dur - start : len + 0)
+        }') || die "--trim-start must precede the end of the track"
     trim_flags=(-ss "$trim_start" -t "$trim_len")
     if (( url_mode && yt_bg )); then
         loop_flag=(-ss "$trim_start")
@@ -885,7 +892,7 @@ fi
 # Build the full ffmpeg argument list so --print-cmd can display it cleanly.
 # Trim flags are placed before the audio -i so ffmpeg seeks efficiently.
 ffmpeg_cmd=(
-    ffmpeg "$overwrite"
+    ffmpeg "$overwrite" -abort_on empty_output_stream
     "${loop_flag[@]}"
     -i "$background"
     "${trim_flags[@]}"
@@ -906,19 +913,10 @@ if [[ "$print_cmd" -eq 1 ]]; then
     exit 0
 fi
 
-# Probe the audio duration so the progress bar has a denominator.
-# Keep fractional seconds for short previews.
-duration="$(ffprobe -v error -show_entries format=duration \
-    -of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null)"
-if (( trim )); then
-    duration="$(awk -v dur="$duration" -v start="$trim_start" -v len="$trim_len" \
-        'BEGIN { print (dur > start && dur - start < len ? dur - start : len + 0) }')"
-fi
-
 # ffmpeg stderr is piped through awk which parses the rolling `time=` field
 # and overwrites a single progress line.  The bar is 40 chars wide.
 # When ffmpeg exits, awk prints a final newline so the shell prompt is clean.
-"${ffmpeg_cmd[@]}" \
+if ! "${ffmpeg_cmd[@]}" \
     2>&1 | gawk -v dur="$duration" '
     BEGIN { RS = "[\r\n]+" }
     function hms_to_s(t,    a) {
@@ -946,10 +944,11 @@ fi
     }
     !/^frame=/ { if (bar != "") { print ""; bar = "" }; print }
     END { printf "\n" }
-    '
-# Propagate ffmpeg exit code through the pipe; awk always exits 0.
-ffmpeg_exit="${PIPESTATUS[0]}"
-if [[ "$ffmpeg_exit" -ne 0 ]]; then
+    '; then
+    # Preserve the failing command's status even under errexit and pipefail.
+    statuses=("${PIPESTATUS[@]}")
+    ffmpeg_exit=${statuses[0]}
+    (( ffmpeg_exit )) || exit "${statuses[1]}"
     echo "Error: ffmpeg exited with code $ffmpeg_exit" >&2
     exit "$ffmpeg_exit"
 fi
