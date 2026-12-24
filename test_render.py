@@ -4,6 +4,7 @@ import array
 import functools
 import http.server
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -80,6 +81,29 @@ class RenderTests(unittest.TestCase):
                 self.command(ENCODER, *opts, "--fps", "30", "--quality", "preview",
                              "--trim-len", "0.4", "still.png", "mono track.wav", f"{size[1]}.mp4")
                 self.check_render(f"{size[1]}.mp4", size, 30, 0.4)
+
+    def test_frequency_position(self):
+        self.ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180",
+                    "-frames:v", "1", "-threads", "1", "black.png")
+        for tone, opts, low, high in [
+            (55, [], 20.015231264080075, 20495.596814417997),
+            (440, ["--basefreq", "110", "--endfreq", "1760"], 110, 1760),
+        ]:
+            with self.subTest(tone=tone):
+                self.ffmpeg("-f", "lavfi", "-i", f"sine=frequency={tone}:duration=0.6",
+                            f"{tone}.wav")
+                self.command(ENCODER, "--quality", "preview", "--bar", *opts,
+                             "black.png", f"{tone}.wav", f"{tone}.mp4")
+                # Sum luminance just above the axis, excluding the note labels.
+                pixels = self.ffmpeg("-ss", "0.25", "-i", f"{tone}.mp4", "-frames:v", "1",
+                                     "-vf", "crop=1920:16:0:498,format=gray", "-f", "rawvideo", "-")
+                strength = [sum(pixels[x::1920]) for x in range(1920)]
+                peak = max(strength)
+                self.assertGreater(peak, 0)
+                bright = [x for x, value in enumerate(strength) if value >= peak * 0.9]
+                expected = 1920 * math.log(tone / low) / math.log(high / low) - 0.5
+                self.assertAlmostEqual(sum(bright) / len(bright), expected, delta=4)
+        self.command(ENCODER, "black.png", "black.png", "no-audio.mp4", fail=True)
 
     def test_argument_errors_and_overwrite(self):
         self.sources()
