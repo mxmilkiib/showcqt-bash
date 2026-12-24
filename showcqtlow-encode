@@ -63,10 +63,10 @@ firequalizer="
         fft2        = on
 "
 
-background_in="scale=1920:1080, format=gbrp"
+background_in="[0:v:0]scale=1920:1080, format=gbrp"
 
 audio_in="
-    asettb              =1/sr,
+    [1:a:0]asettb       =1/sr,
     asetpts             = N,
     aformat             =
         channel_layouts = stereo,
