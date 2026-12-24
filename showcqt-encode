@@ -100,18 +100,19 @@ All flags and their defaults:
   --preset NAME         x264 preset (default: slow)
   --bar-gain N          showcqt bar brightness gain (default: 2)
   --sono-gain N         showcqt sonogram brightness gain (default: 4)
-  --sono-h N            sonogram panel height px, --low only
+  --sono-h N            even sonogram panel height px, --low only
                         (default: canvas_h/6)
   --count N             CQT transform passes averaged per frame (default: 1).
                         Higher = smoother, less shimmer.  6-8 is noticeably
                         better; costs proportionally more CPU.
-  --fcount N            Frequency oversampling 0-10 (default: 0).  Adds extra
+  --fcount N            Frequency oversampling 0-10 (0 = automatic). Adds extra
                         bins between semitones; makes the bar smoother
                         horizontally, especially at high frequencies.
   --tc N                Timeclamp 0.002-1.0 (default: 0.33).  Higher biases
                         toward frequency resolution; lower toward transients.
-  --basefreq N          Lowest displayed frequency in Hz (default: 20).
-  --endfreq N           Highest displayed frequency in Hz (default: 20496).
+  --basefreq N          Lowest frequency in Hz (default: approx. 20.015).
+  --endfreq N           Highest frequency in Hz (default: approx. 20495.597).
+                        Custom ranges hide the fixed note labels.
   --hue N               hue rotation degrees on whole visualiser (default: 0)
   --left-hue N          hue for L channel (enables L/R split mode)
   --right-hue N         hue for R channel (enables L/R split mode)
@@ -133,7 +134,7 @@ Template command with all defaults explicit:
   showcqt-encode --low \
     --res hd --fps 60 --crf 19 --preset slow \
     --bar-gain 2 --sono-gain 4 \
-    --count 1 --fcount 0 --tc 0.33 --basefreq 20 --endfreq 20496 \
+    --count 1 --fcount 0 --tc 0.33 \
     --contrast 0.35 --blur-bg 0 --bg-opacity 1.0 \
     --hue 0 --sono-h 180 --frame-time 30 \
     'https://www.youtube.com/watch?v=XXXXXXXXXXX'
@@ -167,8 +168,8 @@ output_arg=""
 overwrite=-n
 crf="" preset="" fps="" cqt_count="" fcount=""
 tc="0.33"
-basefreq="20"
-endfreq="20496"
+basefreq=""
+endfreq=""
 frame_time="30"
 use_cache=1
 print_cmd=0
@@ -316,17 +317,67 @@ if [[ "$vertical" -eq 1 ]]; then
     canvas_h=$tmp_w
 fi
 
-# Bar mode: showcqt occupies the top ~52% of the canvas (matching the original
-# 564/1080 ratio), with the axis strip taking a fixed proportion of that.
-# All values must be even for yuv420p compatibility.
-_even() { python3 -c "import math; v=$1; print(v if v%2==0 else v+1)"; }
+# Keep the original 564/1080 bar ratio and even dimensions for yuv420p.
+# Validate numeric filter arguments before interpolating them or downloading.
+dimensions=$(python3 - "$canvas_h" "$sono_h" "$fps" "$crf" "$cqt_count" "$fcount" \
+    "$tc" "$basefreq" "$endfreq" "$bar_gain" "$sono_gain" "$bg_contrast" \
+    "$bg_blur" "$bg_opacity" "$hue" "$left_hue" "$right_hue" "$frame_time" \
+    "$trim_start" "$trim_len" <<'PY'
+import math
+import re
+import sys
+from fractions import Fraction
 
-# The sonogram occupies the bottom sixth by default.
-[[ -z "$sono_h" ]] && sono_h=$(_even "$(python3 -c "print(round($canvas_h / 6))")")
+def number(name, value, low=-math.inf, high=math.inf, integer=False):
+    pattern = r"[0-9]+" if integer else r"-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
+    if not re.fullmatch(pattern, value) or not math.isfinite(float(value)) or not low <= float(value) <= high:
+        sys.exit(f"Error: invalid --{name}: {value}")
+    return int(value) if integer else float(value)
 
-bar_cqt_h=$(_even "$(python3 -c "print(round($canvas_h * 564 / 1080))")")
+def even(value):
+    return round(value) + round(value) % 2
+
+(height, sono, fps, crf, count, fcount, tc, base, end, bar_gain, sono_gain,
+ contrast, blur, opacity, hue, left, right, frame, start, length) = sys.argv[1:]
+height = int(height)
+axis = even(height * 32 / 1080)
+panel = number("sono-h", sono or str(even(height / 6)), 0, height - axis - 2, True)
+if panel % 2:
+    sys.exit("Error: --sono-h must be even")
+try:
+    if Fraction(fps) <= 0 or not re.fullmatch(r"[0-9]+(?:[./][0-9]+)?", fps):
+        raise ValueError
+except (ValueError, ZeroDivisionError):
+    sys.exit("Error: --fps must be a positive frame rate")
+number("crf", crf, 0, 51)
+number("count", count, 1, 30, True)
+number("fcount", fcount, 0, 10, True)
+number("tc", tc, 0.002, 1)
+low = number("basefreq", base or "20.01523126408007475", 10, 100000)
+high = number("endfreq", end or "20495.59681441799654", 10, 100000)
+if low >= high:
+    sys.exit("Error: --basefreq must be lower than --endfreq")
+number("bar-gain", bar_gain, 1, 7)
+number("sono-gain", sono_gain, 1, 7)
+number("contrast", contrast, -1000, 1000)
+number("blur-bg", blur, 0, 1024)
+number("bg-opacity", opacity, 0, 1)
+number("hue", hue)
+number("left-hue", left or "0")
+number("right-hue", right or "0")
+number("frame-time", frame, 0)
+number("trim-start", start or "0", 0)
+if not number("trim-len", length, 0):
+    sys.exit("Error: --trim-len must be positive")
+print(panel, even(height * 564 / 1080), axis)
+PY
+)
+read -r sono_h bar_cqt_h low_axis_h <<< "$dimensions"
 bar_axis_h=$(( 2 * bar_cqt_h - canvas_h ))
-low_axis_h=$(_even "$(python3 -c "print(round($canvas_h * 32  / 1080))")")
+case "$preset" in
+    ultrafast|superfast|veryfast|faster|fast|medium|slow|slower|veryslow|placebo) ;;
+    *) die "Unknown x264 preset: $preset" ;;
+esac
 
 # ---------------------------------------------------------------------------
 # CACHE
@@ -667,6 +718,10 @@ audio_in="
 # Otherwise a single showcqt is used with the optional --hue rotation.
 
 # Common showcqt parameter block (size and axis_h are mode-dependent).
+axis_options="axisfile=data\\\\:'$axis'"
+if [[ -n $basefreq || -n $endfreq ]]; then
+    axis_options="axis=0${basefreq:+:basefreq=$basefreq}${endfreq:+:endfreq=$endfreq}"
+fi
 _showcqt_params() {
     local sz="$1" axh="$2"
     echo "showcqt         =
@@ -682,9 +737,7 @@ _showcqt_params() {
             sono_h      = $( [[ "$mode" == "bar" ]] && echo 0 || echo "${sono_h}" ):
             axis_h      = ${axh}:
             bar_t       = 0.5:
-            axisfile    = data\\\\:'$axis':
-            basefreq    = ${basefreq}:
-            endfreq     = ${endfreq}:
+            ${axis_options}:
             tc          = ${tc}:
             attack      = 0.033:
             tlength     = 'st(0,0.17); 384*tc / (384 / ld(0) + tc*f /(1-ld(0))) + 384*tc / (tc*f / ld(0) + 384 /(1-ld(0)))',
