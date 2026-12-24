@@ -283,7 +283,9 @@ check_output() {
 [[ -z $output_arg ]] || check_output "$output_arg"
 
 deps=(ffmpeg ffprobe python3 gawk)
+remote=0
 if is_url "$background" || is_url "$input"; then
+    remote=1
     deps+=(yt-dlp)
 fi
 for _dep in "${deps[@]}"; do
@@ -396,103 +398,100 @@ _cache_dir_for_url() { echo "$cachedir/$(echo -n "$1" | md5sum | cut -d' ' -f1)"
 # TEMP FILE MANAGEMENT
 # ---------------------------------------------------------------------------
 
-# Any downloaded files are written here and removed on exit, even on error.
-tmpdir="$(mktemp -d)"
+# Stage on the cache filesystem so a rename publishes a complete file.
+if (( remote && use_cache )); then
+    mkdir -p "$cachedir"
+    tmpdir=$(mktemp -d "$cachedir/.pending.XXXXXXXX")
+else
+    tmpdir=$(mktemp -d)
+fi
 trap 'rm -rf "$tmpdir"' EXIT
 
 # ---------------------------------------------------------------------------
 # DOWNLOAD HELPERS
 # ---------------------------------------------------------------------------
 
-# _fetch_audio URL destdir  — download best audio into destdir, echo filepath.
-# Reads from cache if present and use_cache=1; writes to cache after download.
-_fetch_audio() {
-    local url="$1" destdir="$2" cdir cached
-    cdir="$(_cache_dir_for_url "$url")"
-    if [[ "$use_cache" -eq 1 ]] && cached="$(ls "$cdir"/audio.* 2>/dev/null | head -1)" && [[ -f "$cached" ]]; then
-        echo "Using cached audio: $cached" >&2
-        echo "$cached"
-        return
+_has_stream() {
+    [[ -s $1 && $(ffprobe -v error -select_streams "${2:0:1}:0" \
+        -show_entries stream=codec_type -of csv=p=0 "$1" 2>/dev/null) == "$2" ]]
+}
+
+# Prefer separate streams, but accept muxed sources when those are unavailable.
+_fetch_media() {
+    local kind=$1 url=$2 cdir path format='bestaudio/best'
+    [[ $kind == video ]] && format='bestvideo[ext=mp4]/bestvideo/best'
+    if (( use_cache )); then
+        cdir=$(_cache_dir_for_url "$url") || return 1
+        for path in "$cdir/$kind".*; do
+            [[ $path != *.part && $path != *.ytdl ]] || continue
+            if _has_stream "$path" "$kind"; then
+                echo "Using cached $kind: $path" >&2
+                echo "$path"
+                return
+            fi
+        done
     fi
-    local path
     path="$(yt-dlp \
-        --no-playlist --format 'bestaudio' \
-        --output "$destdir/audio.%(ext)s" \
+        --no-playlist --format "$format" \
+        --output "$tmpdir/$kind.%(ext)s" \
         --print after_move:filepath \
         --no-simulate \
         "$url")" || return 1
-    if [[ "$use_cache" -eq 1 ]]; then
-        mkdir -p "$cdir"
-        cp "$path" "$cdir/$(basename "$path")"
+    _has_stream "$path" "$kind" || die "No usable $kind stream from $url"
+    if (( use_cache )); then
+        mkdir -p "$cdir" || return 1
+        mv -T -- "$path" "$cdir/${path##*/}" || return 1
+        path="$cdir/${path##*/}"
     fi
     echo "$path"
 }
 
-# _fetch_video URL destdir  — download best video-only mp4 into destdir, echo filepath.
-_fetch_video() {
-    local url="$1" destdir="$2" cdir cached
-    cdir="$(_cache_dir_for_url "$url")"
-    if [[ "$use_cache" -eq 1 ]] && cached="$(ls "$cdir"/video.* 2>/dev/null | head -1)" && [[ -f "$cached" ]]; then
-        echo "Using cached video: $cached" >&2
-        echo "$cached"
-        return
-    fi
-    local path
-    path="$(yt-dlp \
-        --no-playlist --format 'bestvideo[ext=mp4]/bestvideo' \
-        --output "$destdir/video.%(ext)s" \
-        --print after_move:filepath \
-        --no-simulate \
-        "$url")" || return 1
-    if [[ "$use_cache" -eq 1 ]]; then
-        mkdir -p "$cdir"
-        cp "$path" "$cdir/$(basename "$path")"
-    fi
-    echo "$path"
-}
-
-# _fetch_title URL  — print the video title (cached in a .title file).
+# Print the video title, cached in title.txt.
 _fetch_title() {
     local url="$1" cdir title_file
     cdir="$(_cache_dir_for_url "$url")"
     title_file="$cdir/title.txt"
-    if [[ "$use_cache" -eq 1 && -f "$title_file" ]]; then
+    if [[ "$use_cache" -eq 1 && -s "$title_file" ]]; then
         cat "$title_file"
         return
     fi
     local title
     title="$(yt-dlp --no-playlist --skip-download --print title "$url")" || return 1
+    [[ -n $title ]] || die "No title from $url"
     if [[ "$use_cache" -eq 1 ]]; then
-        mkdir -p "$cdir"
-        echo "$title" > "$title_file"
+        mkdir -p "$cdir" || return 1
+        printf '%s\n' "$title" > "$tmpdir/title.txt" || return 1
+        mv -T -- "$tmpdir/title.txt" "$title_file" || return 1
     fi
-    echo "$title"
+    printf '%s\n' "$title"
 }
 
 # _best_frame videofile outpng  — pick the most visually saturated frame from
 # 5 candidates spread across the video and write it to outpng.
-# Uses ffprobe signalstats to score each candidate; falls back to frame_time
+# Uses FFmpeg signalstats to score each candidate; falls back to frame_time
 # if signalstats is unavailable.
 _best_frame() {
     local vid="$1" out="$2"
     local dur best_t best_score t score i
     dur="$(ffprobe -v error -show_entries format=duration \
-        -of default=noprint_wrappers=1:nokey=1 "$vid" 2>/dev/null | awk '{print int($1)}')"
-    [[ -z "$dur" || "$dur" -le 0 ]] && dur=120
+        -of default=noprint_wrappers=1:nokey=1 "$vid" | awk '{print $1+0}')"
     best_t="$frame_time"
+    if awk -v t="$best_t" -v d="$dur" 'BEGIN {exit !(t >= d)}'; then best_t=0; fi
     best_score=-1
     for i in 1 2 3 4 5; do
-        t=$(( dur * i / 6 ))
+        t=$(awk -v d="$dur" -v i="$i" 'BEGIN {printf "%.6f", d*i/6}')
         score="$(ffmpeg -ss "$t" -i "$vid" -frames:v 1 -vf \
             'signalstats,metadata=print:file=-' -f null - 2>/dev/null \
             | awk -F= '/lavfi.signalstats.SATAVG/{print $2; exit}' || echo -1)"
-        if awk "BEGIN{exit !($score > $best_score)}"; then
+        if awk -v score="$score" -v best="$best_score" 'BEGIN{exit !(score != "" && score+0 > best)}'; then
             best_score="$score"
             best_t="$t"
         fi
     done
     echo "Extracting colour-matched frame at ${best_t}s (saturation score: ${best_score})" >&2
     ffmpeg -y -ss "$best_t" -i "$vid" -frames:v 1 -update 1 -q:v 2 "$out"
+    [[ -s $out ]] || ffmpeg -y -i "$vid" -frames:v 1 -update 1 "$out"
+    [[ -s $out ]] || die "No usable video frame"
 }
 
 # ---------------------------------------------------------------------------
@@ -526,10 +525,10 @@ fi
 check_output "$output"
 
 if is_url "$input"; then
-    input="$(_fetch_audio "$input" "$tmpdir")"
+    input="$(_fetch_media audio "$input")"
 fi
 if is_url "$background"; then
-    background="$(_fetch_video "$background" "$tmpdir")"
+    background="$(_fetch_media video "$background")"
     if (( ! yt_bg )); then
         _best_frame "$background" "$tmpdir/background.png"
         background="$tmpdir/background.png"
