@@ -70,6 +70,12 @@ Usage:
   showcqt-encode [--bar|--low] [flags] URL [output]
   showcqt-encode [--bar|--low] [flags] background input [output]
   showcqt-encode [flags] --background PATH_OR_URL input [output]
+  showcqt-encode --batch jobs.tsv [flags]
+
+Workflows:
+  --profile NAME        first flag; read named settings before CLI overrides
+  --batch FILE          first flag; tab-separated background, audio and output
+  --dry-run             print a network-free plan, without downloads or rendering
 
 Modes (default: --low):
   --low    Bar, axis and sonogram over background.
@@ -159,6 +165,30 @@ EOF
 # ARGUMENT PARSING
 # ---------------------------------------------------------------------------
 
+die() { echo "Error: $*" >&2; exit 1; }
+if [[ ${1:-} == --batch ]]; then
+    [[ -f ${2:-} ]] || die "Expected a batch TSV file"
+    exec python3 "$script_dir/showcqt_jobs.py" batch "$2" "${@:3}"
+fi
+if [[ ${1:-} == --profile ]]; then
+    [[ ${2:-} =~ ^[a-zA-Z0-9_-]+$ ]] || die "Expected a profile name"
+    profile="${XDG_CONFIG_HOME:-$HOME/.config}/showcqt-encode/$2.conf"
+    [[ -f $profile ]] || profile="$script_dir/profiles/$2.conf"
+    [[ -f $profile ]] || die "Unknown profile: $2"
+    profile_args=()
+    while read -r opt value extra || [[ -n $opt ]]; do
+        [[ -z $opt || $opt == \#* ]] && continue
+        [[ $opt == --* && -z $extra ]] || die "Expected one option per line in $profile"
+        case "$opt" in
+            --overwrite|--test|--background|--output|--batch|--profile|--preview|--sheet|--estimate|--dry-run|--print-cmd|--help|--)
+                die "Not a render setting: $opt" ;;
+        esac
+        profile_args+=("$opt")
+        [[ -z $value ]] || profile_args+=("$value")
+    done < "$profile"
+    set -- "${profile_args[@]}" "${@:3}"
+fi
+
 mode="low"
 yt_bg=0
 res="hd"
@@ -200,6 +230,7 @@ endfreq=""
 frame_time="30"
 use_cache=1
 print_cmd=0
+dry_run=0
 trim=0
 trim_start=""
 trim_len=""
@@ -207,7 +238,7 @@ trim_len=""
 # Consume all leading flags before the positional arguments.
 while true; do
     case "${1:-}" in
-        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--) ;;
+        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--) ;;
         --*|-o)
             if [[ -z "${2:-}" || "$2" == --* ]]; then
                 echo "Error: missing value or unknown option: $1" >&2
@@ -259,6 +290,7 @@ while true; do
         --test)        test_mode=1; trim=1;  shift ;;
         --no-cache)    use_cache=0;          shift ;;
         --print-cmd)   print_cmd=1;          shift ;;
+        --dry-run)     dry_run=1;            shift ;;
         --trim)        trim=1;               shift ;;
         --trim-start)  trim_start="$2"; trim=1; shift 2 ;;
         --trim-len)    trim_len="$2";  trim=1; shift 2 ;;
@@ -304,7 +336,7 @@ fcount=${fcount:-${dsp[1]}}
 tc=${tc:-${dsp[2]}}
 window=${window:-${dsp[3]}}
 
-die() { echo "Error: $*" >&2; exit 1; }
+(( dry_run + print_cmd <= 1 )) || die "Choose --dry-run or --print-cmd"
 is_url() { [[ $1 == http://* || $1 == https://* ]]; }
 
 if [[ -n $left_hue$right_hue ]]; then
@@ -390,7 +422,7 @@ fi
 check_output() {
     [[ $1 != -* ]] || die "Prefix output names starting with '-' with ./"
     [[ ! $1 -ef $input && ! $1 -ef $background ]] || die "Output aliases an input: $1"
-    [[ $overwrite == -y || ! -e $1 ]] || die "Output exists: $1 (use --overwrite)"
+    [[ $dry_run == 1 || $overwrite == -y || ! -e $1 ]] || die "Output exists: $1 (use --overwrite)"
 }
 [[ -z $output_arg ]] || check_output "$output_arg"
 
@@ -398,7 +430,7 @@ deps=(ffmpeg ffprobe python3 gawk)
 remote=0
 if is_url "$background" || is_url "$input"; then
     remote=1
-    deps+=(yt-dlp)
+    (( dry_run )) || deps+=(yt-dlp)
 fi
 for _dep in "${deps[@]}"; do
     if ! command -v "$_dep" &>/dev/null; then
@@ -496,6 +528,33 @@ case "$preset" in
     ultrafast|superfast|veryfast|faster|fast|medium|slow|slower|veryslow|placebo) ;;
     *) die "Unknown x264 preset: $preset" ;;
 esac
+
+if (( dry_run )); then
+    duration=unknown
+    if ! is_url "$input" && [[ -f $input ]]; then
+        duration=$(ffprobe -protocol_whitelist file -v error -show_entries format=duration \
+            -of default=nw=1:nk=1 "$input")
+    fi
+    bins=$((canvas_w * (10#$fcount == 0 ? (1920 + canvas_w - 1) / canvas_w : 10#$fcount)))
+    printf 'Audio: %s\nBackground: %s\n' "$input" "$background"
+    printf 'Canvas: %sx%s %s fps, %s-bit %s, %s / %s\n' "$canvas_w" "$canvas_h" "$fps" "$depth" "$mode" "${video_flags[1]}" "$audio_codec"
+    printf 'Analysis: %s, %s bins, %s passes, tc=%s, %s-%s Hz, %s axis\n' "$window" "$bins" "$cqt_count" "$tc" "$basefreq" "$endfreq" "$axis_mode"
+    printf 'Style: %s, %s stereo, decay=%s, persistence=%s\n' "$palette" "$stereo" "$decay" "$persistence"
+    awk -v d="$duration" -v trim="$trim" -v start="$trim_start" -v len="$trim_len" '
+        BEGIN {
+            if (d+0 <= 0) {print "Duration: unknown"; exit}
+            if (!trim) {printf "Duration: %.3fs\n", d; exit}
+            if (start == "") start=d/3
+            if (start >= d) exit 1
+            printf "Duration: %.3fs from %.3fs\n", (d-start<len ? d-start : len), start
+        }' || die "--trim-start must precede the end of the track"
+    if [[ -z $output_arg ]]; then
+        if is_url "$input"; then output_arg='<title>'; else output_arg=${input##*/}; fi
+        output_arg+=".showcqt${mode}.$extension"
+    fi
+    printf 'Output: %s\n' "$output_arg"
+    exit 0
+fi
 
 # ---------------------------------------------------------------------------
 # CACHE
