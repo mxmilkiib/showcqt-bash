@@ -1,0 +1,128 @@
+"""Offline integration checks. All generated media stays in a temporary directory."""
+
+import array
+import functools
+import http.server
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+
+
+ROOT = Path(__file__).resolve().parent
+ENCODER = ROOT / "showcqt-encode"
+
+
+class RenderTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        self.env = dict(os.environ, XDG_CACHE_HOME=temp.name, HOME=temp.name)
+
+    def command(self, *args, fail=False):
+        result = subprocess.run(args, cwd=self.work, env=self.env, timeout=60,
+                                stdin=subprocess.DEVNULL, capture_output=True)
+        self.assertEqual(result.returncode == 0, not fail,
+                         (result.stdout + result.stderr)[-2000:].decode(errors="replace"))
+        return result.stdout
+
+    def ffmpeg(self, *args):
+        return self.command("ffmpeg", "-v", "error", *args)
+
+    def sources(self):
+        self.ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:d=0.32",
+                    "-f", "lavfi", "-i", "sine=frequency=880:duration=0.32",
+                    "-c:v", "libx264", "-c:a", "aac", "background.mp4")
+        self.ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=0.8",
+                    "mono track.wav")
+
+    def check_render(self, output, size, fps, duration, tone=440):
+        info = json.loads(self.command("ffprobe", "-v", "error", "-show_streams",
+                                       "-of", "json", output))
+        video, audio = info["streams"]
+        self.assertEqual((video["codec_name"], audio["codec_name"]), ("h264", "aac"))
+        self.assertEqual((video["width"], video["height"]), size)
+        self.assertEqual(video["r_frame_rate"], f"{fps}/1")
+        for stream in video, audio:
+            self.assertAlmostEqual(float(stream["duration"]), duration, delta=0.09)
+        # A background soundtrack must not replace the requested tone.
+        samples = array.array("h", self.ffmpeg("-i", output, "-vn", "-ac", "1",
+                                               "-ar", "8000", "-f", "s16le", "-"))
+        clip = samples[400:2000]
+        crossings = sum(a < 0 <= b for a, b in zip(clip, clip[1:]))
+        self.assertAlmostEqual(crossings * 8000 / len(clip), tone, delta=10)
+
+    def test_short_video_background_and_legacy_modes(self):
+        self.sources()
+        for name, flags, fps in [
+            ("showcqt-encode", ["--quality", "preview", "--yt-bg"], 24),
+            ("showcqtbar-encode", [], 60),
+            ("showcqtlow-encode", [], 60),
+        ]:
+            with self.subTest(name=name):
+                output = name + ".mp4"
+                self.command(ROOT / name, *flags, "background.mp4", "mono track.wav", output)
+                self.check_render(output, (1920, 1080), fps, 0.8)
+
+    def test_still_portrait_and_square(self):
+        self.sources()
+        self.ffmpeg("-i", "background.mp4", "-frames:v", "1", "-threads", "1", "still.png")
+        for opts, size in [
+            (["--bar", "--vertical", "--left-hue", "60"], (1080, 1920)),
+            (["--res", "square", "--basefreq", "55", "--endfreq", "8000"], (1080, 1080)),
+        ]:
+            with self.subTest(size=size):
+                self.command(ENCODER, *opts, "--fps", "30", "--quality", "preview",
+                             "--trim-len", "0.4", "still.png", "mono track.wav", f"{size[1]}.mp4")
+                self.check_render(f"{size[1]}.mp4", size, 30, 0.4)
+
+    def test_argument_errors_and_overwrite(self):
+        self.sources()
+        before = (self.work / "background.mp4").read_bytes()
+        for opts in [["--count", "0"], ["--sono-h", "101"], ["--trim-start", "2"],
+                     ["--basefreq", "400", "--endfreq", "200"]]:
+            self.command(ENCODER, *opts, "background.mp4", "mono track.wav", "bad.mp4", fail=True)
+        self.assertFalse((self.work / "bad.mp4").exists())
+        self.command(ENCODER, "--overwrite", "background.mp4", "mono track.wav",
+                     "background.mp4", fail=True)
+        self.command(ENCODER, "--print-cmd", "https://example.invalid/input",
+                     "background.mp4", fail=True)
+        self.assertEqual(before, (self.work / "background.mp4").read_bytes())
+        self.command(ENCODER, "--quality", "preview", "background.mp4",
+                     "mono track.wav", "out.mp4")
+        self.command(ENCODER, "background.mp4", "mono track.wav", "out.mp4", fail=True)
+        self.command(ENCODER, "--overwrite", "--quality", "preview", "--res", "square",
+                     "background.mp4", "mono track.wav", "out.mp4")
+        self.check_render("out.mp4", (1080, 1080), 24, 0.8)
+
+    @unittest.skipUnless(shutil.which("yt-dlp"), "URL checks need yt-dlp")
+    def test_url_cache(self):
+        self.sources()
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=self.work)
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{server.server_port}/background.mp4"
+            try:
+                self.command(ENCODER, "--quality", "preview", url, "still.mp4")
+                self.check_render("still.mp4", (1920, 1080), 24, 0.32, tone=880)
+                cache = self.work / "showcqt-encode"
+                audio, = cache.glob("*/audio.*")
+                audio.rename(audio.with_suffix(".part"))
+                self.command(ENCODER, "--print-cmd", "--yt-bg", url, "fresh.mp4")
+                self.assertTrue(audio.exists())
+                modified = audio.stat().st_mtime_ns
+                self.command(ENCODER, "--print-cmd", "--no-cache", "--yt-bg", url, "bypass.mp4")
+                self.assertEqual(audio.stat().st_mtime_ns, modified)
+            finally:
+                server.shutdown()
+        self.command(ENCODER, "--quality", "preview", "--yt-bg", url, "cached.mp4")
+        self.check_render("cached.mp4", (1920, 1080), 24, 0.32, tone=880)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
