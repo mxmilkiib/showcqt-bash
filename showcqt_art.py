@@ -55,8 +55,22 @@ def axis(width, height, low, high, mode, a4, temperament):
     return image
 
 
+def palette(width, colours):
+    stops = [bytes.fromhex(hexcode) for hexcode in colours.split(",")]
+    image = Image.new("RGB", (width, 1))
+    for x in range(width):
+        position = x * (len(stops) - 1) / (width - 1)
+        a, b = stops[math.floor(position)], stops[math.ceil(position)]
+        image.putpixel((x, 0), tuple(round(v + (w-v) * (position % 1)) for v, w in zip(a, b)))
+    return image
+
+
 if __name__ == "__main__":
-    _, command, w, h, lo, hi, mode, reference, scale = sys.argv
-    png = io.BytesIO()
-    axis(int(w), int(h), float(lo), float(hi), mode, float(reference), scale).save(png, "PNG")
-    print("image/png;base64," + base64.b64encode(png.getvalue()).decode("ascii"))
+    if sys.argv[1] == "palette":
+        _, _, w, stops, destination = sys.argv
+        palette(int(w), stops).save(destination)
+    else:
+        _, _, w, h, lo, hi, mode, reference, scale = sys.argv
+        png = io.BytesIO()
+        axis(int(w), int(h), float(lo), float(hi), mode, float(reference), scale).save(png, "PNG")
+        print("image/png;base64," + base64.b64encode(png.getvalue()).decode("ascii"))
