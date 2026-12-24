@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from PIL import Image, ImageDraw, ImageFont
+from PIL.PngImagePlugin import PngInfo
 
 
 HERE = Path(__file__).resolve().parent
@@ -15,17 +16,13 @@ TRACK = "https://archive.org/download/tou355/the_elbow_shuffle.mp3"
 START = 70
 LENGTH = 12
 POSTER_TIME = 8
+CREDIT = ("Diamond Cuts - The Elbow Shuffle, Toucan Music TOU355 (2019). "
+          "Excerpt 01:10-01:22 with original visualisation. "
+          "https://www.toucanmusic.com/releases/tou355 | "
+          "CC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/")
 
 
-def artwork(path):
-    ink, paper, mint, coral = "#07161E", "#F3F4DB", "#6BFFD3", "#FF714E"
-    image = Image.new("RGB", (1920, 1080), ink)
-    draw = ImageDraw.Draw(image)
-
-    def text(x, y, label, size, fill, face="DejaVuSansMono", anchor="lt"):
-        font = ImageFont.truetype(face + ".ttf", size)
-        draw.text((x, y), label, font=font, fill=fill, anchor=anchor)
-
+def grooves(draw):
     # A family of eccentric grooves breaks into two arcs around the spectrum.
     for i in range(66):
         r = 90 + i * 8
@@ -39,44 +36,57 @@ def artwork(path):
         draw.line((0, y, 1920, y), fill="#173039")
     for i in range(6):
         x = 75 + i * 23
-        draw.polygon([(x, 94), (x+18, 57), (x+32, 57), (x+14, 94)], fill=coral)
-    text(252, 66, "TOUCAN MUSIC   /   TOU355    +    SPEED GARAGE", 22, mint)
-    text(70, 135, "THE ELBOW SHUFFLE", 104, paper, "DejaVuSans-Bold")
-    text(79, 246, "DIAMOND CUTS", 38, coral, "DejaVuSans-Bold")
-    text(1840, 64, "01:10 - 01:22", 25, paper, anchor="rt")
-    text(1840, 106, "2019   /   UK", 22, mint, anchor="rt")
-    for y, channel in [(483, "L"), (578, "R")]:
-        text(20, y, channel, 20, mint)
-    text(76, 868, "24 Hz   /   8 OCTAVES   /   6144 Hz", 23, mint)
-    text(1840, 865, "SHOWCQT    /    BASS    +    L/R", 23, paper, anchor="rt")
-    draw.line((76, 928, 1844, 928), fill="#375059", width=2)
-    text(76, 965, "MUSIC EXCERPT + VISUALISATION    /    CC BY-NC 4.0", 20, paper)
-    text(76, 1003, "creativecommons.org/licenses/by-nc/4.0/", 19, "#9FB9C0")
-    text(1840, 1003, "toucanmusic.com/releases/tou355", 19, "#9FB9C0", anchor="rt")
+        draw.polygon([(x, 94), (x+18, 57), (x+32, 57), (x+14, 94)], fill="#FF714E")
+
+
+def artwork(path, style, titles):
+    image = Image.new("RGB", (1920, 1080), "#07161E" if style == "garage" else "#030508")
+    draw = ImageDraw.Draw(image)
+    if style == "garage":
+        grooves(draw)
+    if titles:
+        y = 130 if style == "garage" else 48
+        draw.text((64, y), "THE ELBOW SHUFFLE", "#F3F4DB",
+                  font=ImageFont.truetype("DejaVuSans-Bold.ttf", 56), anchor="lt")
+        draw.text((66, y + 68), "DIAMOND CUTS", "#FF944F",
+                  font=ImageFont.truetype("DejaVuSansMono.ttf", 28), anchor="lt")
     image.save(path)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--style", choices=("waterfall", "waterfall-detail", "garage"),
+                        default="waterfall")
+    parser.add_argument("--titles", action="store_true", help="show track title and artist")
     parser.add_argument("--benchmark", action="store_true", help="measure two seconds instead")
     args = parser.parse_args()
-    video = HERE / "the-elbow-shuffle.mp4"
-    sheet = HERE / "the-elbow-shuffle-sheet.png"
-    poster = HERE / "the-elbow-shuffle.png"
+    stem = f"the-elbow-shuffle-{args.style}" + ("-titles" if args.titles else "")
+    video = HERE / f"{stem}.mp4"
+    sheet = HERE / f"{stem}-sheet.png"
+    poster = HERE / f"{stem}.png"
     if not args.benchmark and any(p.exists() for p in (video, sheet, poster)):
         parser.error("Example outputs already exist; move them first to keep them safe.")
     with tempfile.TemporaryDirectory() as work:
         cover = Path(work) / "sleeve.png"
-        artwork(cover)
-        common = [ENCODER, "--profile", "garage", "--crf", "19", "--background", cover]
+        artwork(cover, args.style, args.titles)
+        common = [ENCODER, "--profile", args.style, "--crf", "19", "--background", cover]
         clip = ["--trim-start", str(START), "--trim-len", str(LENGTH)]
         if args.benchmark:
             subprocess.run([*common, "--benchmark", *clip, TRACK, video], check=True)
             return
-        subprocess.run([*common, "--sheet", str(START + POSTER_TIME), TRACK, sheet], check=True)
-        subprocess.run([*common, *clip, TRACK, video], check=True)
+        work = Path(work)
+        subprocess.run([*common, "--sheet", str(START + POSTER_TIME), TRACK, work / "sheet.png"], check=True)
+        subprocess.run([*common, *clip, TRACK, work / "clip.mp4"], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-n", "-i", work / "clip.mp4", "-c", "copy",
+                        "-metadata", "title=The Elbow Shuffle", "-metadata", "artist=Diamond Cuts",
+                        "-metadata", f"comment={CREDIT}", "-movflags", "+faststart", video], check=True)
         subprocess.run(["ffmpeg", "-v", "error", "-n", "-ss", str(POSTER_TIME), "-i", video,
-                        "-frames:v", "1", "-update", "1", poster], check=True)
+                        "-frames:v", "1", "-update", "1", work / "poster.png"], check=True)
+        info = PngInfo()
+        info.add_text("Description", CREDIT)
+        for source, output in [("poster.png", poster), ("sheet.png", sheet)]:
+            with Image.open(work / source) as image, output.open("xb") as target:
+                image.save(target, "PNG", pnginfo=info)
 
 
 if __name__ == "__main__":

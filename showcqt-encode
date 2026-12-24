@@ -2,8 +2,8 @@
 # showcqt-encode — render a showcqt visualisation over a background image.
 #
 # Usage:
-#   showcqt-encode [--bar|--low] [flags] URL [output]
-#   showcqt-encode [--bar|--low] [flags] background input [output]
+#   showcqt-encode [--bar|--low|--waterfall] [flags] URL [output]
+#   showcqt-encode [--bar|--low|--waterfall] [flags] background input [output]
 #
 # When a single URL is given, yt-dlp fetches the best audio and extracts a
 # still frame from the video to use as the background automatically.
@@ -13,6 +13,7 @@
 # Modes:
 #   --bar       Bar-only display: bar reflected beneath, composited over bg.
 #   --low       Bar, axis and sonogram composited over bg.
+#   --waterfall Spectrum above a centred note strip, history scrolling below.
 #
 # Flags:
 #   --yt-bg             Instead of a still frame, use the full video (contrast-
@@ -39,8 +40,8 @@
 #                       tracks with strong stereo separation; on mono or near-mono
 #                       material both channels look nearly identical.
 #   --right-hue N       hue for the right-channel visualiser (enables L/R split).
-#   --sono-h N          sonogram panel height in pixels for --low mode.  Controls
-#                       the height below the axis (default: canvas_h/6).
+#   --sono-h N          sonogram/history panel height in pixels. Low defaults
+#                       to canvas_h/6; waterfall uses half the remaining height.
 #   --trim              encode a 45-second preview starting at 1/3 into the track.
 #   --trim-start N      override the start offset in seconds (implies --trim).
 #   --trim-len N        override the preview length in seconds (default: 45).
@@ -52,7 +53,7 @@
 #
 # Requires: ffmpeg, ffprobe, python3, GNU awk and yt-dlp for URLs
 #
-# Output defaults to <video-title>.showcqt{bar,low}.mp4 when not specified.
+# Output defaults to <video-title>.showcqt{bar,low,waterfall}.mp4 when not specified.
 
 set -euo pipefail
 export LC_NUMERIC=C
@@ -67,8 +68,8 @@ _help() {
 showcqt-encode — render a showcqt visualisation over a background image.
 
 Usage:
-  showcqt-encode [--bar|--low] [flags] URL [output]
-  showcqt-encode [--bar|--low] [flags] background input [output]
+  showcqt-encode [--bar|--low|--waterfall] [flags] URL [output]
+  showcqt-encode [--bar|--low|--waterfall] [flags] background input [output]
   showcqt-encode [flags] --background PATH_OR_URL input [output]
   showcqt-encode --batch jobs.tsv [flags]
 
@@ -84,6 +85,8 @@ Workflows:
 Modes (default: --low):
   --low    Bar, axis and sonogram over background.
   --bar    Bar-only: bar reflected beneath, composited over background.
+  --waterfall  Upper spectrum, centred notes, downward history.
+               Left-only orange, right-only blue, equal levels white.
 
 Input:
   A single URL uses yt-dlp for both audio and background (colour-matched
@@ -116,11 +119,10 @@ All flags and their defaults:
   --bar-gain N          showcqt bar gamma (default: 2)
   --sono-gain N         showcqt sonogram gamma (default: 4)
   --weighting MODE      legacy visual EQ or flat for unweighted bass (default legacy)
-  --sono-h N            even sonogram panel height px, --low only
-                        (default: canvas_h/6)
-  --count N             CQT transform passes averaged per frame (default: 1).
-                        Higher = smoother, less shimmer.  6-8 is noticeably
-                        better; costs proportionally more CPU.
+  --sono-h N            even sonogram height px (low: canvas_h/6,
+                        waterfall: half the space outside the axis)
+  --count N             CQT transforms per frame (also waterfall history rows
+                        per frame). More passes cost more CPU.
   --fcount N            Frequency oversampling 0-10 (0 = automatic). Adds extra
                         bins between semitones; makes the bar smoother
                         horizontally, especially at high frequencies.
@@ -248,7 +250,7 @@ trim_len=""
 # Consume all leading flags before the positional arguments.
 while true; do
     case "${1:-}" in
-        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--) ;;
+        --bar|--low|--waterfall|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--) ;;
         --*|-o)
             if [[ -z "${2:-}" || "$2" == --* ]]; then
                 echo "Error: missing value or unknown option: $1" >&2
@@ -258,6 +260,7 @@ while true; do
     case "${1:-}" in
         --bar)         mode="bar";           shift ;;
         --low)         mode="low";           shift ;;
+        --waterfall)   mode="waterfall";     shift ;;
         --yt-bg)       yt_bg=1;              shift ;;
         --background)  background_arg="$2";  shift 2 ;;
         -o|--output)   output_arg="$2";      shift 2 ;;
@@ -496,7 +499,7 @@ fi
 dimensions=$(python3 - "$canvas_h" "$sono_h" "$fps" "$crf" "$cqt_count" "$fcount" \
     "$tc" "$basefreq" "$endfreq" "$bar_gain" "$sono_gain" "$bg_contrast" \
     "$bg_blur" "$bg_opacity" "$hue" "$left_hue" "$right_hue" "$frame_time" \
-    "$trim_start" "$trim_len" "$attack" "$a4" "$decay" "$persistence" "$sheet_time" <<'PY'
+    "$trim_start" "$trim_len" "$attack" "$a4" "$decay" "$persistence" "$sheet_time" "$mode" <<'PY'
 import math
 import re
 import sys
@@ -512,10 +515,15 @@ def even(value):
     return round(value) + round(value) % 2
 
 (height, sono, fps, crf, count, fcount, tc, base, end, bar_gain, sono_gain,
- contrast, blur, opacity, hue, left, right, frame, start, length, attack, a4, decay, persistence, sheet) = sys.argv[1:]
+ contrast, blur, opacity, hue, left, right, frame, start, length, attack, a4, decay, persistence, sheet, mode) = sys.argv[1:]
 height = int(height)
 axis = even(height * 32 / 1080)
-panel = number("sono-h", sono or str(even(height / 6)), 0, height - axis - 2, True)
+default_panel = even(height / 6)
+if mode == "waterfall":
+    # A multiple of four leaves two equal, even-height panels in every preset.
+    axis = 4 * round(height * 48 / 1080 / 4)
+    default_panel = (height - axis) // 2
+panel = number("sono-h", sono or str(default_panel), 0, height - axis - 2, True)
 if panel % 2:
     sys.exit("Error: --sono-h must be even")
 try:
@@ -744,14 +752,14 @@ check_output "$output"
 # AXIS IMAGE (embedded base64 PNG, mode-specific)
 # ---------------------------------------------------------------------------
 
-# Each mode ships its own axis label image baked in as a base64 data URI so
+# Both axis label images are embedded as base64 data URIs so
 # the script is fully self-contained with no external asset files.
 # The quadruple backslash in axisfile= is required by ffmpeg's layered filter
 # escaping: the shell expands the variable, ffmpeg's filtergraph parser then
 # sees the two remaining backslashes and treats the colon as a literal.
 
-if [[ "$mode" == "bar" ]]; then
-    # Axis image for bar mode (1920x48 px).
+if [[ $mode == bar || $mode == waterfall ]]; then
+    # The 1920x48 strip has dotted guides above and below the notes.
     axis="image/png;base64,"
     axis+="iVBORw0KGgoAAAANSUhEUgAAB4AAAAAwCAQAAABaxq+2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAATVklEQVR42u2df0xUZ7rHJ+EPkiabbGJiYkLSmJg0aTYxTTZNmiYb09ykZjO0QLHY+quy9Qe1YgG5Re62rlev"
     axis+="etluXVevt62rrkq1FLG21epW7FqUZRFtq1LqLxAR1FnkNwIzw8x752V27gzDOe/zvuedA0f5fp9kd+SZ7zPv8zlvz5x35pwzLhcEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRAE"
@@ -989,6 +997,11 @@ if [[ $stereo != mix ]]; then
     "
 else
     showcqt="@cqt@"
+    if [[ $mode == waterfall && $palette == original ]]; then
+        # showcqt puts left energy in red and right in blue. Mix green
+        # after gamma so matched levels stay neutral at any brightness.
+        showcqt+=",colorchannelmixer=gr=0.58:gg=0:gb=0.42"
+    fi
 fi
 
 palette_input=()
@@ -1120,12 +1133,16 @@ if [[ "$trim" -eq 1 ]]; then
     echo "Trim: ${trim_len}s from ${trim_start}s" >&2
 fi
 
-# A short pre-roll gives each analyser the same audio history without
-# decoding the entire track. Seek the background to the same instant.
+# Give every analyser the same history. In waterfall mode the slowest
+# preset writes one row per frame, so allow a full panel of pre-roll.
 if [[ -n $sheet_time ]]; then
-    read -r seek offset <<< "$(awk -v t="$sheet_time" -v d="$duration" 'BEGIN {
+    read -r seek offset <<< "$(awk -v t="$sheet_time" -v d="$duration" \
+        -v mode="$mode" -v rows="$sono_h" -v fps="$fps" 'BEGIN {
         if (d > 0 && t >= d) exit 1
-        printf "%.6f %.6f", (t > 1 ? t-1 : 0), (t > 1 ? 1 : t)
+        split(fps, rate, "/")
+        history = rows * (rate[2] ? rate[2] : 1) / rate[1]
+        lead = mode == "waterfall" && history > 1 ? history : 1
+        printf "%.6f %.6f", (t > lead ? t-lead : 0), (t > lead ? lead : t)
     }')"
     [[ -n $offset ]] || die "Sheet timestamp exceeds track duration"
     bg_seek=()

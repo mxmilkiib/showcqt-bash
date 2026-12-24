@@ -25,7 +25,7 @@ class RenderTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name)
-        self.env = dict(os.environ, XDG_CACHE_HOME=temp.name, HOME=temp.name)
+        self.env = dict(os.environ, XDG_CACHE_HOME=temp.name, XDG_CONFIG_HOME=temp.name, HOME=temp.name)
 
     def command(self, *args, fail=False):
         result = subprocess.run(args, cwd=self.work, env=self.env, timeout=60,
@@ -153,7 +153,6 @@ class RenderTests(unittest.TestCase):
                          self.ffmpeg("-i", "archive.mkv", "-vn", "-f", "s16le", "-"))
 
     def test_planning_and_comparison(self):
-        self.env["XDG_CONFIG_HOME"] = str(self.work)
         plan = self.command(ENCODER, "--profile", "garage", "--quality", "preview",
                             "--dry-run", "https://example.invalid/no-download")
         self.assertIn(b"24 fps", plan)
@@ -170,6 +169,40 @@ class RenderTests(unittest.TestCase):
                               "background.mp4", "mono track.wav", "sample.mp4")
         self.assertIn(b"Estimate for", result)
         self.assertFalse((self.work / "sample.mp4").exists())
+
+    def test_waterfall_tracks_channel_energy_down_to_last_row(self):
+        Image.new("RGB", (320, 180)).save(self.work / "black.png")
+        # The 220 Hz left tone stops as the 880 Hz right tone starts.
+        # A common 440 Hz tone stays white throughout.
+        self.ffmpeg("-f", "lavfi", "-i",
+                    r"aevalsrc=0.14*sin(2*PI*220*t)*lt(t\,0.4)+0.11*sin(2*PI*440*t)"
+                    r"|0.14*sin(2*PI*880*t)*gt(t\,0.4)+0.11*sin(2*PI*440*t):d=1.5:s=48000",
+                    "tones.wav")
+        self.command(ENCODER, "--profile", "waterfall", "--quality", "preview", "--crf", "14",
+                     "--fps", "30", "--count", "15", "black.png", "tones.wav", "fall.mp4")
+        raw = self.ffmpeg("-ss", "1.3", "-i", "fall.mp4", "-frames:v", "1",
+                          "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+        frame = Image.frombytes("RGB", (1920, 1080), raw)
+        # Check both dotted guides in silent bins, not just the lettering.
+        grey = frame.convert("L")
+        for x in (0, 1600):
+            for y in (524, 554):
+                self.assertGreater(grey.crop((x, y, x+320, y+2)).getextrema()[0], 180)
+                dots = grey.crop((x, y-1, x+320, y)).histogram()
+                self.assertTrue(40 < sum(dots[160:]) < 140)
+        for y in (508, 570):
+            red, green, blue = frame.getpixel((1048, y))
+            self.assertGreater(blue, green + 25)
+            self.assertGreater(green, red + 15)
+            self.assertLess(max(frame.getpixel((664, y))), 20)
+        red, green, blue = frame.getpixel((664, 1078))
+        self.assertGreater(red, green + 25)
+        self.assertGreater(green, blue + 15)
+        self.assertLess(max(frame.getpixel((1048, 1078))), 20)
+        for y in (508, 570, 1078):
+            shared = frame.getpixel((856, y))
+            self.assertGreater(min(shared), 150)
+            self.assertLess(max(shared) - min(shared), 15)
 
     @unittest.skipUnless(shutil.which("yt-dlp"), "URL checks need yt-dlp")
     def test_url_cache(self):
