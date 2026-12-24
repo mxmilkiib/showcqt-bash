@@ -2,8 +2,9 @@
 
 Render a music visualisation over a still image or moving video. `showcqt-encode`
 uses FFmpeg's constant-Q transform to place notes on a logarithmic frequency
-axis. Choose a scrolling sonogram (`--low`, the default) or mirrored bars
-(`--bar`). The visual equaliser does not process the audio sent to the encoder.
+axis. Choose a centred waterfall (`--waterfall`), a shallow sonogram
+(`--low`, the CLI default), or mirrored bars (`--bar`). The visual equaliser
+does not process the audio sent to the encoder.
 The default output is H.264 video with stereo AAC. FLAC audio and lossless
 FFV1 video are optional.
 
@@ -15,39 +16,51 @@ FFmpeg including FFprobe, `showcqt`, `firequalizer`, `mergeplanes`, libx264
 and AAC. For HTTP(S) sources install yt-dlp. The CI target is Ubuntu 24.04
 with FFmpeg 6.1; local checks used FFmpeg 9.1. Older versions are unverified.
 Generated axes, palettes, sheets, the example and tests need Pillow 9.1+
-and DejaVu fonts. Interactive preview needs FFplay and a graphical session.
-On Arch/Manjaro use `bash coreutils gawk python ffmpeg python-pillow
+and DejaVu fonts. Waterfall effects and their tests also need NumPy.
+Interactive preview needs FFplay and a graphical session.
+On Arch/Manjaro use `bash coreutils gawk python ffmpeg python-pillow python-numpy
 ttf-dejavu yt-dlp`. On Ubuntu use `bash coreutils gawk python3 ffmpeg
-python3-pil fonts-dejavu-core yt-dlp`.
+python3-pil python3-numpy fonts-dejavu-core yt-dlp`.
 
 ```bash
  ./showcqt-encode --help
+ ./showcqt-encode --profile waterfall cover.png track.flac waterfall.mp4
+ ./showcqt-encode --profile waterfall --res qhd --youtube --quality high cover.png track.flac youtube-1440p.mp4
  ./showcqt-encode --quality preview --trim-len 8 cover.png "my track.flac" preview.mp4
  ./showcqt-encode --bar --quality high --vertical cover.png "my track.flac" portrait.mp4
 ```
 
 Put flags before positional arguments. Without an output path the script uses
-the audio basename or sanitised URL title plus `.showcqtlow.mp4` or
-`.showcqtbar.mp4`. Existing outputs require `--overwrite`. Use `-o` instead
-of a final path, not both. Use `./` for names starting with a dash.
+the audio basename or sanitised URL title plus `.showcqtlow.mp4`,
+`.showcqtwaterfall.mp4` or `.showcqtbar.mp4`. Existing outputs require
+`--overwrite`. Use `-o` instead of a final path, not both. Use `./` for names
+starting with a dash.
 
 ## UK speed garage example
 
-The [example generator](examples/garage.py) creates original sleeve artwork
-and renders 01:10-01:22 of **Diamond Cuts - The Elbow Shuffle** (Toucan Music,
-TOU355, 2019). It uses the [garage profile](profiles/garage.conf), 24-6144 Hz,
-left above right, with a note axis. The comparison and poster sample 01:18.
+The [example generator](examples/garage.py) renders 01:10-01:22 of
+**Diamond Cuts - The Elbow Shuffle** (Toucan Music, TOU355, 2019).
+The default [waterfall profile](profiles/waterfall.conf) uses a plain dark
+background with only the original note strip as text. `--titles` adds
+the track name and artist. `--style garage` keeps the earlier
+[split stereo layout](profiles/garage.conf) and groove artwork.
 
 ```bash
  python3 examples/garage.py
+ python3 examples/garage.py --style waterfall-detail
+ python3 examples/garage.py --style phosphor
+ python3 examples/garage.py --titles
+ python3 examples/garage.py --style garage
  python3 examples/garage.py --benchmark
 ```
 
 The first command downloads the [source MP3](https://archive.org/details/tou355)
-via yt-dlp on a cache miss and writes `examples/the-elbow-shuffle.mp4`,
-`examples/the-elbow-shuffle.png` and `examples/the-elbow-shuffle-sheet.png`.
-It will not overwrite them. The second command only measures a sample.
-The source and renders are not committed.
+via yt-dlp on a cache miss and writes `examples/the-elbow-shuffle-waterfall.mp4`,
+`examples/the-elbow-shuffle-waterfall.png` and `examples/the-elbow-shuffle-waterfall-sheet.png`.
+The stills sample 01:18. Each style and title setting gets separate filenames.
+Existing renders are not overwritten. `--benchmark` only measures a sample.
+Credits and licensing are in the MP4 comment and PNG descriptions rather than
+on the artwork. The source and renders are not committed.
 
 Music: [Diamond Cuts / Toucan Music](https://www.toucanmusic.com/releases/tou355),
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
@@ -83,8 +96,9 @@ video and a 30-second draft. For offline tests use `test_render.py` instead.
 - Use `--quality good` for the default 1080p60 render. `--quality high` and
   `best` spend more CPU on analysis and compression. Individual options
   override presets regardless of order. `--fps` also accepts `30000/1001`.
-- `--res hd|uhd|square` selects 1920x1080, 3840x2160 or 1080x1080.
-  `--vertical` swaps dimensions. `--sono-h` takes an even pixel height.
+- `--res hd|qhd|uhd|square` selects 1920x1080, 2560x1440, 3840x2160 or
+  1080x1080. `--vertical` swaps dimensions. `--sono-h` takes an even pixel
+  height.
 - `--tc` trades time resolution for frequency resolution. `--count` sets
   transforms per frame. `--fcount 0` lets FFmpeg choose horizontal sampling.
   `--basefreq` and `--endfreq` set the range in Hz.
@@ -118,6 +132,20 @@ bin spacing. Bins above half the source sample rate cannot show signal.
 
 ### Colour and channels
 
+- `--waterfall` puts the live spectrum above the full note strip, with new
+  history rows directly below it scrolling down to the bottom. At HD the
+  layout is 516 + 48 + 516 pixels, with dotted guides above and below
+  the notes. The default stereo analysis shows equal
+  left/right energy in white, left-only in orange and right-only in blue.
+  Intermediate colours indicate imbalance, not phase or stereo correlation.
+  Keep the original palette, range and axis for this look. The waterfall
+  profile writes three rows per frame at 60 fps, showing about 2.9 seconds
+  of history once filled. `--sono-h` overrides the centred layout.
+- [Waterfall detail](profiles/waterfall-detail.conf) keeps the same guides,
+  pitch scale and stereo colours. It uses the adaptive bass preset, lifts
+  quiet harmonics with higher gamma and writes two rows per frame for 4.3
+  seconds of history at HD 60 fps. Compare it with the standard waterfall
+  on sustained bass and fast percussion before choosing a preset.
 - `--stereo mix` uses one analyser. `overlay` screen-blends two analysers.
   `split` places left above right, with a shared axis in bar mode or two
   scaled panels in low mode. `--left-hue` and `--right-hue` imply overlay
@@ -130,14 +158,90 @@ bin spacing. Bins above half the source sample rate cannot show signal.
   averages three frames. Both operate on the visualisation, not the background.
   Their duration in seconds depends on the frame rate.
 
+### Waterfall effects
+
+Try the [phosphor profile](profiles/phosphor.conf) for a fine outline,
+short trails, reactive notes and four seconds of fading history. It leaves
+the phase cue and frequency readout off. For individual effects, start with
+`--waterfall` or `--profile waterfall-detail` and add only the desired flags.
+
+```bash
+ ./showcqt-encode --profile phosphor --trim-start 70 --trim-len 12 cover.png track.flac trace.mp4
+ ./showcqt-encode --profile waterfall-detail --phase --stereo-boost 1.5 cover.png track.flac stereo.mp4
+ ./showcqt-encode --waterfall --contour 0.9 --fill 0.6 --reactive-notes --history 5 cover.png track.flac notes.mp4
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--contour 0.95` | Emphasise the live spectral boundary, 0-1. |
+| `--fill 0.65` | Gradient strength under the trace, 0-1. Use 0 with a contour for line only. Default 1. |
+| `--bloom 0.55` | Soft glow around bright spectrum features, 0-1. |
+| `--phosphor 0.07` | Trail half-life in seconds, 0-3. Unlike `--decay`, this affects only the upper panel. |
+| `--stereo-boost 1.7` | Increase orange/blue contrast, 0-5. Default 1; 0 makes channel levels neutral. |
+| `--phase` | Mark strong opposition in magenta. Adds a second mid/side analysis. |
+| `--reactive-notes` | Dim idle notes and illuminate the nearest note cells, including the dots. |
+| `--note-release 0.18` | Note half-life in seconds, 0-5. Implies reactive notes. Default 0.2. |
+| `--octaves` | Tint active notes mint when a neighbour one octave away is also active. Implies reactive notes. |
+| `--fundamental` | Show one estimated frequency in the top left. No label during silence. |
+| `--history 4` | Seconds from the strip to the bottom, 0.1-60. Defaults to panel height divided by fps and count. |
+| `--fade 0.62` | Attenuate older rows progressively, 0-1. At 1 the last row fades to black. |
+| `--transients 0.45` | Emphasise rapid rises relative to sustained energy in the history, 0-1. |
+| `--compression 75` | Logarithmic display intensity, 0-1000. Zero uses the usual 19x display gain. |
+| `--tilt 1.5` | Visual gain in dB/octave relative to 440 Hz, -6 to 6. Positive values lift treble relative to bass. |
+
+All effects require `--waterfall`, `--stereo mix` and `--palette original`
+(the latter two are defaults). Any effect flag selects the optional
+[renderer](showcqt_waterfall.py), even at zero. Omit the flags for the
+original FFmpeg-only rendering path. The effects renderer decodes local or
+cached audio separately for analysis and uses RGB screen blending. Allow
+extra CPU time. The output audio does not pass through the effects.
+
+History resampling repeats rows or pools peaks when multiple samples share
+a row. It doesn't create extra time resolution. The phase cue compares side
+and mid power per bin, not absolute phase angle. Note lights show spectral
+energy, including overtones, not a transcription. The pitch estimate scores
+observed peaks from 27 to 1800 Hz with harmonic support. It can jump between
+notes in a mix or miss a fundamental that isn't itself audible.
+
 ### Output formats
 
 | Options | Video | Audio and container |
 | --- | --- | --- |
 | Default | H.264 8-bit 4:2:0 | AAC 384 kb/s stereo, MP4 |
+| `--youtube` | H.264 High profile 8-bit 4:2:0, closed GOP, at most two B-frames | AAC-LC 384 kb/s stereo at 48 kHz, faststart MP4 with negative CTS offsets |
 | `--depth 10` | H.264 10-bit 4:2:0 | AAC, MP4; requires 10-bit libx264 support |
 | `--audio flac` | H.264 at selected depth | FLAC, MKV |
 | `--archive` | FFV1 10-bit 4:4:4 with slice checksums | FLAC, MKV |
+
+`--youtube` follows [YouTube's recommended upload encoding
+settings](https://support.google.com/youtube/answer/1722171). It selects
+`--quality high` unless another quality is explicit or supplied by a profile.
+It forces High profile even with faster presets, CABAC entropy coding and the
+8x8 transform, permits at most two consecutive B-frames and uses a closed GOP
+half the frame rate long. At 60 fps this is 30 frames and at 30 fps 15;
+fractional rates round to the nearest whole frame, so `30000/1001` uses 15.
+Audio is resampled to 48 kHz AAC-LC. The muxer uses faststart and negative
+CTS offsets. YouTube also asks for no edit lists, but those lists are the
+standard MP4 mechanism for AAC priming and initial B-frame timing. They are
+retained rather than starting decoded audio about 21 ms late, and they
+represent initial B-frame timing exactly. Output is restricted to 8-bit 4:2:0
+AAC in `.mp4`; `--archive`, FLAC, 10-bit output and comparison sheets are
+rejected. `--vertical` can produce 1440x2560 or 2160x3840 uploads.
+
+The mode does not impose YouTube's reference bitrates or a maximum rate.
+YouTube states that no bitrate limit is required; its tables are reference
+values for typical uploads. CRF remains quality-based, which suits
+black-background visualisations whose bitrate varies with spectral complexity.
+Use a lower `--crf` if compression artefacts are visible. Higher resolution
+does not improve the CQT's frequency resolution; it gives fine contours, note
+artwork and waterfall detail more pixels and normally makes a higher-bitrate
+YouTube processing tier available. YouTube still recompresses every upload.
+
+UHD has four times as many pixels as HD, and QHD about 1.8 times. Frequency
+analysis, compositing, optional effects and x264 all cost more. A minimal
+UHD frame required about 670 MiB of resident memory locally. Iterate with
+`--quality preview --trim-len 8` before a full upload-quality render,
+especially with `--profile phosphor` or other waterfall effects.
 
 The 10-bit path uses 16-bit RGB screen compositing rather than the legacy
 premultiplied overlay. It can look different and does not turn FFmpeg's
@@ -164,7 +268,8 @@ media. Preview, estimation and benchmarking use temporary renders.
   probes local file duration only. Remote titles and durations stay unknown.
 - `--sheet N` compares `fast`, `classic` and `bass` at absolute second N.
   It replaces preset-specific window, timeclamp and sampling settings, keeps
-  styling and frame rate fixed and uses up to one second of pre-roll.
+  styling and frame rate fixed and uses up to one second of pre-roll,
+  or enough to fill the slowest waterfall when that history is available.
   Omit trimming flags. The sheet is not an exact history of all prior frames.
 - `--estimate` extrapolates time and size from up to two seconds at the
   selected starting point. Startup, keyframes and scene complexity bias it.
@@ -179,7 +284,8 @@ Use `--profile NAME` first. A file in
 `${XDG_CONFIG_HOME:-$HOME/.config}/showcqt-encode/NAME.conf` overrides the
 bundled profile of that name. Each line is a render flag with at most one
 value. Blank lines and whole-line `#` comments are allowed. No shell
-evaluation takes place. See [garage](profiles/garage.conf) and
+evaluation takes place. See [waterfall](profiles/waterfall.conf),
+[garage](profiles/garage.conf) and
 [studio](profiles/studio.conf). Later command-line settings override the
 profile's corresponding options.
 

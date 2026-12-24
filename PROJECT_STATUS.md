@@ -21,16 +21,16 @@ turned up in the active scripts. The backlog below comes from this assessment.
 | --- | --- | --- |
 | [showcqtbar-encode](showcqtbar-encode) | Standalone | Reflected bars, 1080p60, image and audio arguments |
 | [showcqtlow-encode](showcqtlow-encode) | Standalone | Bars plus a 120 px sonogram, 1080p60 |
-| [showcqt-encode](showcqt-encode) | Primary CLI | Both modes, URL cache, still/live video, previews, colour controls, stereo split, HD/UHD/square and portrait |
+| [showcqt-encode](showcqt-encode) | Primary CLI | Waterfall, shallow sonogram and bar modes, URL cache, still/live video, previews, stereo controls, HD/QHD/UHD/square and portrait |
 
 All three use Bash and FFmpeg with `showcqt`, `firequalizer`, libx264 and
 AAC. The combined script also needs FFprobe, Python 3, GNU awk and standard
 Unix utilities. URL downloads need yt-dlp. Pillow and DejaVu fonts support
-generated artwork. See [CLI help](showcqt-encode#L65-L167).
+generated artwork. Optional waterfall effects use NumPy. See [CLI help](showcqt-encode#L66-L195).
 The combined low preset is not visually identical to the legacy one: at HD
 it defaults to a 180 px sonogram and one transform per frame instead of three.
 
-The [output guard](showcqt-encode#L449-L454) refuses existing renders unless
+The [output guard](showcqt-encode#L497-L502) refuses existing renders unless
 `--overwrite` is explicit. `--print-cmd` skips the final encode, not URL preparation.
 
 ## Repairs and evidence
@@ -41,7 +41,7 @@ The [output guard](showcqt-encode#L449-L454) refuses existing renders unless
 - Removed the unavailable `afifo` filter from both legacy graphs. All three
   scripts now select video from input 0 and audio from input 1, even when the
   background has its own soundtrack.
-- Fixed the [stereo graph](showcqt-encode#L967-L993): each channel now feeds
+- Fixed the [stereo graph](showcqt-encode#L1052-L1082): each channel now feeds
   its own stereo pair instead of asking `amerge` for an unconnected input.
   Derived the mirror crop from the target height to avoid two extra portrait rows.
 - Made individual flags override quality presets in either order, honoured
@@ -61,12 +61,17 @@ The [output guard](showcqt-encode#L449-L454) refuses existing renders unless
 | Missing arguments, unknown flag, bad resolution, preset overrides, simulated downloader failure | Expected errors or requested values |
 
 Those initial MP4 checks used in-memory output. Follow-up tests wrote real MP4
-files to temporary storage. [Seven integration tests](test_render.py#L63-L195)
+files to temporary storage. [Twelve integration tests](test_render.py#L64-L321)
 cover decoded tone frequency, short and silent backgrounds, mono input,
 spectral placement, output guards, sheets, offline plans, 10-bit black levels,
-stereo separation, decoded FLAC equality and yt-dlp requests to a local server.
-The [CI workflow](.github/workflows/render.yml) targets Ubuntu 24.04;
-hosted CI has not run. The tests do not need external downloads.
+stereo separation, decoded FLAC equality, waterfall colour/history behaviour,
+waterfall effects and yt-dlp requests to a local server. The
+[YouTube test](test_render.py#L174-L226) verifies QHD and UHD dimensions,
+High-profile H.264, 8-bit 4:2:0, 48 kHz AAC-LC, half-second keyframes, at most
+two consecutive B-frames, faststart ordering, version-1 CTS offsets, preserved
+timing edit lists and immediate decoded audio onset; invalid YouTube
+combinations are rejected. The [CI workflow](.github/workflows/render.yml)
+targets Ubuntu 24.04; hosted CI has not run. The tests do not need external downloads.
 
 Additional local checks:
 
@@ -78,17 +83,21 @@ Additional local checks:
 - Two-job batch with spaces in filenames, rejection of existing destinations,
   Bash/Zsh completion candidates and declining a preview with dummy SDL
   drivers passed. Graphical playback has not been assessed interactively.
+- Manual 2560x1440 waterfall and 3840x2160 frame inspection confirmed that the
+  generated note strip, dotted guides, stereo colours and centred panels scale
+  without cropping. The automated codec checks are above; visual motion at UHD
+  and a hosted YouTube upload remain untested.
 
 ## Prioritised backlog
 
 | Priority | Work | Done when |
 | --- | --- | --- |
 | P0 - complete | Version combined encoder and legacy fixes. | [Ignore rules](.gitignore) exclude local snapshots, video-ID downloads and default renders. |
-| P1 - complete | Disambiguate [URL arguments](showcqt-encode#L397-L411) and protect outputs. | Explicit `--background`, `-o` and `--overwrite`; tests reject aliases and accidental replacement. |
+| P1 - complete | Disambiguate [URL arguments](showcqt-encode#L440-L456) and protect outputs. | Explicit `--background`, `-o` and `--overwrite`; tests reject aliases and accidental replacement. |
 | P1 - local pass | Run automated checks on another FFmpeg version. | Confirm the first hosted CI run before claiming compatibility with FFmpeg 6.1. |
 | P1 - external | Obtain permission covering the original code and embedded PNGs. | [Provenance](README.md#provenance) recorded. No upstream licence found. No contact or licence grant assumed. |
-| P2 - complete | Exercise short videos, missing streams, fresh downloads, interrupted cache entries and bypass. | [Cache publication](showcqt-encode#L602-L671) uses same-filesystem renames and stream checks. No unrelated fallback video. |
-| P2 - complete | Check UHD, long tracks, unequal lengths, mono, custom ranges and invalid dimensions. | Validate before download. Use exact FFmpeg defaults and [generate calibrated axes](showcqt-encode#L924-L935) for custom ranges. |
+| P2 - complete | Exercise short videos, missing streams, fresh downloads, interrupted cache entries and bypass. | [Cache publication](showcqt-encode#L690-L736) uses same-filesystem renames and stream checks. No unrelated fallback video. |
+| P2 - complete | Check UHD, long tracks, unequal lengths, mono, custom ranges and invalid dimensions. | Validate before download. Use exact FFmpeg defaults and [generate calibrated axes](showcqt-encode#L1009-L1020) for custom ranges. |
 | P3 - complete | Keep legacy commands standalone. Replace deprecated `mergeplanes` mapping and consolidate the primary graph. | Short reference checksums match. |
 
 ## Precision experiments
@@ -132,9 +141,9 @@ brightness and repeat over multiple starting phases and sample rates.
 
 The [axis generator](showcqt_art.py#L23-L64) draws logarithmic ticks and
 prioritises A and C labels. The standard auto scale retains the original PNGs.
-The [peak-position test](test_render.py#L87-L108) measures placement without
-relying on the label pixels. [Network-free plans](showcqt-encode#L561-L586)
-and [contact sheets](showcqt-encode#L1125-L1153) implement the preview work.
+The [peak-position test](test_render.py#L88-L110) measures placement without
+relying on the label pixels. [Network-free plans](showcqt-encode#L642-L671)
+and [contact sheets](showcqt-encode#L1243-L1277) implement the preview work.
 
 ## Real track and performance
 
@@ -143,8 +152,41 @@ The [UK speed garage example](README.md#uk-speed-garage-example) uses a
 28-100 Hz energy. Dominant one-second bins varied from about 39 to 77 Hz.
 The first render exposed sub-bass attenuation in the legacy EQ. The garage
 profile now uses flat weighting; both renders had identical decoded audio
-hashes. The final MP4 decoded without error: 1920x1080, 360 frames, 30 fps,
+hashes. The original split stereo MP4 decoded without error: 1920x1080, 360 frames, 30 fps,
 12.000 s each of video and audio, 3,113,406 bytes.
+
+The [waterfall example](profiles/waterfall.conf) now uses the same excerpt
+at 60 fps and the original 1920x48 double-sided note strip, as in the
+[Punkadiddle reference](https://www.youtube.com/watch?v=bVU_mnHizgo).
+The older local renders used 120 or 180 rows of history. This layout uses 516 rows below the notes,
+with one spectrum above instead of a reflected second channel. The decoded
+AAC matches the split example. A [channel test](test_render.py#L238-L270)
+checks that a stopped left tone remains orange near the bottom while its
+live peak disappears, a new right tone appears blue at the top and balanced
+energy stays white.
+
+The [phosphor preset](profiles/phosphor.conf) rendered the same section at
+1920x1080, 60 fps (720 frames, 12.000 seconds on both streams) at about
+0.69x playback speed on this machine. Decoded audio matched the waterfall
+example. The [effects test](test_render.py#L272-L292) checks an inverted
+tone against shared and one-sided tones, active octave lights, history
+attenuation and the optional readout. The [effects guide](README.md#waterfall-effects)
+describes the limits of pitch and phase estimation.
+
+The [YouTube mode](README.md#output-formats) adds QHD as an explicit canvas
+and constrains H.264/AAC output towards YouTube's recommended upload shape:
+High profile, CABAC, 8-bit 4:2:0, at most two consecutive B-frames and a
+closed GOP half the frame rate long. Audio becomes 48 kHz AAC-LC; the MP4 uses
+faststart and version-1 negative CTS offsets. YouTube's simplified no-edit-list
+guidance is not followed literally because those small edit lists preserve AAC
+priming and initial B-frame timing; removing them measurably delays decoded
+audio and can misrepresent initial video timing. The mode defaults to the
+existing `high` quality preset unless a quality is explicit or supplied by a
+profile. It deliberately does not impose
+YouTube's reference bitrates: YouTube says no bitrate limit is required, while
+CRF adapts to the black backgrounds and variable spectral complexity of these
+renders. Raising vertical resolution increases compression detail but not the
+transform's frequency resolution.
 
 One local two-second sample with the garage profile and CRF 19:
 
@@ -164,11 +206,11 @@ No hardware acceleration claim follows from these CPU timings.
 ## Duplication relevant to maintenance
 
 - The embedded PNG payloads are identical per mode: [legacy bar](showcqtbar-encode#L15-L57)
-  and [combined bar](showcqt-encode#L755-L797), [legacy low](showcqtlow-encode#L15-L55)
-  and [combined low](showcqt-encode#L800-L840). The two modes use different images.
+  and [combined bar/waterfall](showcqt-encode#L840-L882), [legacy low](showcqtlow-encode#L15-L55)
+  and [combined low](showcqt-encode#L885-L925). The two images differ.
 - The equaliser blocks are identical in [bar](showcqtbar-encode#L59-L66),
-  [low](showcqtlow-encode#L57-L64) and [combined](showcqt-encode#L852-L859).
-- Both modes now use [one combined graph](showcqt-encode#L1045-L1078)
+  [low](showcqtlow-encode#L57-L64) and [combined](showcqt-encode#L937-L944).
+- All three modes use [one combined graph](showcqt-encode#L1167-L1198)
   with an optional mirror stack. Only the stack differs between the
   legacy [bar](showcqtbar-encode#L120-L141)
   and [low](showcqtlow-encode#L105-L125) graph assembly, not their CQT settings.
