@@ -14,6 +14,7 @@ ENCODER = HERE.parent / "showcqt-encode"
 TRACK = "https://archive.org/download/tou355/the_elbow_shuffle.mp3"
 START = 70
 LENGTH = 12
+POSTER_TIME = 8
 
 
 def artwork(path):
@@ -72,9 +73,9 @@ def main():
         if args.benchmark:
             subprocess.run([*common, "--benchmark", *clip, TRACK, video], check=True)
             return
-        subprocess.run([*common, "--sheet", str(START + 2), TRACK, sheet], check=True)
+        subprocess.run([*common, "--sheet", str(START + POSTER_TIME), TRACK, sheet], check=True)
         subprocess.run([*common, *clip, TRACK, video], check=True)
-        subprocess.run(["ffmpeg", "-v", "error", "-n", "-ss", "2", "-i", video,
+        subprocess.run(["ffmpeg", "-v", "error", "-n", "-ss", str(POSTER_TIME), "-i", video,
                         "-frames:v", "1", "-update", "1", poster], check=True)
 
 
