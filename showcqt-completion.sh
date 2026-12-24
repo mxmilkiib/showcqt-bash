@@ -9,7 +9,7 @@ _showcqt_complete() {
     local choices candidate
     case "$previous" in
         --profile)
-            choices="garage studio waterfall waterfall-detail"
+            choices="garage studio waterfall waterfall-detail phosphor"
             local config="${XDG_CONFIG_HOME:-$HOME/.config}/showcqt-encode"
             if [[ -d $config ]]; then
                 while IFS= read -r candidate; do

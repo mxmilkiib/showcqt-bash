@@ -55,7 +55,7 @@ def artwork(path, style, titles):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--style", choices=("waterfall", "waterfall-detail", "garage"),
+    parser.add_argument("--style", choices=("waterfall", "waterfall-detail", "phosphor", "garage"),
                         default="waterfall")
     parser.add_argument("--titles", action="store_true", help="show track title and artist")
     parser.add_argument("--benchmark", action="store_true", help="measure two seconds instead")

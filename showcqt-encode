@@ -121,8 +121,8 @@ All flags and their defaults:
   --weighting MODE      legacy visual EQ or flat for unweighted bass (default legacy)
   --sono-h N            even sonogram height px (low: canvas_h/6,
                         waterfall: half the space outside the axis)
-  --count N             CQT transforms per frame (also waterfall history rows
-                        per frame). More passes cost more CPU.
+  --count N             CQT transforms per frame (also history rows per frame
+                        unless --history is set). More passes cost more CPU.
   --fcount N            Frequency oversampling 0-10 (0 = automatic). Adds extra
                         bins between semitones; makes the bar smoother
                         horizontally, especially at high frequencies.
@@ -143,6 +143,25 @@ All flags and their defaults:
   --palette NAME        original, tide, ember, neon or comma-separated RRGGBB stops
   --decay N             fraction of previous peak retained per frame (0-1)
   --persistence N       rolling average in frames (1-32, default 1)
+
+Waterfall effects (mix stereo, original palette, NumPy and Pillow):
+  --contour N           luminous peak outline, 0-1
+  --fill N              spectrum fill strength, 0-1 (default 1)
+  --bloom N             soft spectrum glow, 0-1
+  --phosphor SEC        peak trail half-life, 0-3
+  --stereo-boost N      channel colour contrast, 0-5 (default 1)
+  --phase               mark strongly opposed channels in magenta
+  --reactive-notes      illuminate active note names and dots
+  --note-release SEC    note half-life, 0-5 (default 0.2)
+  --octaves             highlight simultaneous octave pairs in mint
+  --fundamental         show estimated dominant pitch in Hz
+  --history SEC         displayed history, 0.1-60, independent of count
+  --fade N              history attenuation at bottom, 0-1
+  --transients N        emphasise new attacks in history, 0-1
+  --compression N       log intensity curve, 0-1000 (0 = stock gain)
+  --tilt N              visual compensation in dB/octave about 440 Hz, -6 to 6
+
+Background and workflow:
   --contrast N          eq contrast for --yt-bg backdrop (default: 0.35)
   --blur-bg N           gblur sigma on background (default: 0 = off)
   --bg-opacity N        background brightness multiplier 0-1 (default: 1.0)
@@ -214,6 +233,9 @@ palette=original
 weighting=legacy
 decay=0
 persistence=1
+effects=()
+phase=0
+history=""
 depth=""
 audio_codec=""
 archive=0
@@ -250,6 +272,9 @@ trim_len=""
 # Consume all leading flags before the positional arguments.
 while true; do
     case "${1:-}" in
+        --reactive-notes|--octaves|--phase|--fundamental)
+            [[ $1 != --phase ]] || phase=1
+            effects+=("$1"); shift; continue ;;
         --bar|--low|--waterfall|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--) ;;
         --*|-o)
             if [[ -z "${2:-}" || "$2" == --* ]]; then
@@ -261,6 +286,9 @@ while true; do
         --bar)         mode="bar";           shift ;;
         --low)         mode="low";           shift ;;
         --waterfall)   mode="waterfall";     shift ;;
+        --contour|--fill|--bloom|--phosphor|--stereo-boost|--note-release|--history|--fade|--transients|--compression|--tilt)
+            [[ $1 != --history ]] || history=$2
+            effects+=("$1" "$2"); shift 2 ;;
         --yt-bg)       yt_bg=1;              shift ;;
         --background)  background_arg="$2";  shift 2 ;;
         -o|--output)   output_arg="$2";      shift 2 ;;
@@ -329,7 +357,6 @@ if (( test_mode )); then
     set -- 'https://www.youtube.com/watch?v=hE_8C33gm7A' "$@"
 fi
 trim_len=${trim_len:-45}
-
 case "${quality:-good}" in
     preview) defaults=(32 ultrafast 24 1 0) ;;
     draft)   defaults=(28 veryfast  30 1 0) ;;
@@ -561,6 +588,15 @@ PY
 )
 read -r sono_h bar_cqt_h low_axis_h <<< "$dimensions"
 bar_axis_h=$(( 2 * bar_cqt_h - canvas_h ))
+if (( ${#effects[@]} )); then
+    [[ $mode == waterfall && $stereo == mix && $palette == original ]] ||
+        die "Waterfall effects require --waterfall, --stereo mix and --palette original"
+    waterfall=(python3 -B "$script_dir/showcqt_waterfall.py"
+        --geometry "$canvas_w" "$canvas_h" "$low_axis_h" "$sono_h"
+        --scale "$basefreq" "$endfreq" "$a4" --temperament "$temperament"
+        --gamma "$bar_gain" "$sono_gain" --fps "$fps" "${effects[@]}")
+    "${waterfall[@]}" --count "$cqt_count" --check
+fi
 case "$preset" in
     ultrafast|superfast|veryfast|faster|fast|medium|slow|slower|veryslow|placebo) ;;
     *) die "Unknown x264 preset: $preset" ;;
@@ -577,6 +613,7 @@ if (( dry_run )); then
     printf 'Canvas: %sx%s %s fps, %s-bit %s, %s / %s\n' "$canvas_w" "$canvas_h" "$fps" "$depth" "$mode" "${video_flags[1]}" "$audio_codec"
     printf 'Analysis: %s, %s bins, %s passes, tc=%s, %s-%s Hz, %s axis\n' "$window" "$bins" "$cqt_count" "$tc" "$basefreq" "$endfreq" "$axis_mode"
     printf 'Style: %s, %s stereo, %s weighting, decay=%s, persistence=%s\n' "$palette" "$stereo" "$weighting" "$decay" "$persistence"
+    if (( ${#effects[@]} )); then printf 'Waterfall effects: %s\n' "${effects[*]}"; fi
     awk -v d="$duration" -v trim="$trim" -v start="$trim_start" -v len="$trim_len" '
         BEGIN {
             if (d+0 <= 0) {print "Duration: unknown"; exit}
@@ -1006,6 +1043,35 @@ fi
 
 palette_input=()
 palette_graph=""
+runner=()
+if (( ${#effects[@]} )); then
+    [[ $axis_mode == off ]] || waterfall+=(--axis-data "$axis")
+    palette_input=(-f rawvideo -pixel_format rgb24 -video_size "${canvas_w}x${canvas_h}" -framerate "$fps" -i pipe:0)
+    analysis_eq=$firequalizer
+    firequalizer=anull
+    showcqt="anullsink; [2:v]format=gbrp"
+fi
+
+# Supply just the new CQT rows to the effects renderer. The main FFmpeg
+# process still owns the clean soundtrack, background and output formats.
+prepare_effects() {
+    (( ${#effects[@]} )) || return 0
+    local start=$1 length=$2 rows bins analysis_graph
+    rows=$(( 10#$cqt_count + 10#$cqt_count % 2 ))
+    bins="showcqt=s=${canvas_w}x${rows}:fps=$fps:bar_h=0:axis_h=0:sono_h=$rows:
+        count=$cqt_count:fcount=$fcount:basefreq=$basefreq:endfreq=$endfreq:
+        attack=$attack:tc=$tc:tlength='$tlength':sono_g=4:sono_v=1,format=rgb24"
+    analysis_graph="[0:a:0]asettb=1/sr,asetpts=N,aformat=channel_layouts=stereo,$analysis_eq,"
+    if (( phase )); then
+        analysis_graph+="asplit[lr][ms]; [lr]$bins[stereo];
+            [ms]pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0-0.5*c1,$bins[polarity];
+            [stereo][polarity]vstack[bins]"
+    else
+        analysis_graph+="$bins[bins]"
+    fi
+    runner=("${waterfall[@]}" --source "$input" --count "$cqt_count"
+        --start "$start" --length "$length" --analysis-filter "$analysis_graph" --)
+}
 if [[ -n $stops ]]; then
     python3 "$script_dir/showcqt_art.py" palette "$canvas_w" "$stops" "$tmpdir/palette.png"
     palette_input=(-i "$tmpdir/palette.png")
@@ -1058,9 +1124,10 @@ merge_alpha="
 # FILTER GRAPH ASSEMBLY
 # ---------------------------------------------------------------------------
 
-if [[ $depth == 10 ]]; then
-    # Screen in 16-bit RGB. Premultiplied YUV overlay lifts black on 10-bit paths.
-    composite="format=gbrp16le [spectrum]; [spectrum][overlay_image]blend=all_mode=screen"
+if [[ $depth == 10 ]] || (( ${#effects[@]} )); then
+    # Screen preserves black at 10 bits and doesn't attenuate phase colours
+    # with the legacy green-channel alpha approximation.
+    composite="format=$bg_fmt [spectrum]; [spectrum][overlay_image]blend=all_mode=screen"
 else
     composite="
         split [overlay_base],
@@ -1137,10 +1204,10 @@ fi
 # preset writes one row per frame, so allow a full panel of pre-roll.
 if [[ -n $sheet_time ]]; then
     read -r seek offset <<< "$(awk -v t="$sheet_time" -v d="$duration" \
-        -v mode="$mode" -v rows="$sono_h" -v fps="$fps" 'BEGIN {
+        -v mode="$mode" -v rows="$sono_h" -v fps="$fps" -v span="$history" 'BEGIN {
         if (d > 0 && t >= d) exit 1
         split(fps, rate, "/")
-        history = rows * (rate[2] ? rate[2] : 1) / rate[1]
+        history = span ? span : rows * (rate[2] ? rate[2] : 1) / rate[1]
         lead = mode == "waterfall" && history > 1 ? history : 1
         printf "%.6f %.6f", (t > lead ? t-lead : 0), (t > lead ? lead : t)
     }')"
@@ -1159,7 +1226,8 @@ if [[ -n $sheet_time ]]; then
         set_window "${dsp[3]}"
         params=$(_showcqt_params "$_sz" "$_axh")
         graph=${graph_template//@cqt@/"$params"}
-        ffmpeg -v error -nostdin -abort_on empty_output_stream \
+        prepare_effects "$seek" ""
+        "${runner[@]}" ffmpeg -v error -nostdin -abort_on empty_output_stream \
             "${loop_flag[@]}" "${bg_seek[@]}" -i "$background" -ss "$seek" -i "$input" \
             "${palette_input[@]}" -filter_complex "$graph; [ao]anullsink" \
             -map '[vo]' -ss "$offset" -frames:v 1 -threads 1 -update 1 "$tmpdir/$name.png"
@@ -1187,7 +1255,8 @@ encoding=(
     -colorspace bt709 -color_range tv
     -color_primaries bt709 -color_trc bt709
 )
-ffmpeg_cmd=(ffmpeg "$overwrite" -abort_on empty_output_stream "${inputs[@]}"
+prepare_effects "$trim_start" "${trim_start:+$trim_len}"
+ffmpeg_cmd=("${runner[@]}" ffmpeg "$overwrite" -abort_on empty_output_stream "${inputs[@]}"
     -filter_complex "$filter_complex" "${encoding[@]}" "$output")
 
 if (( estimate || preview || benchmark )); then
@@ -1197,13 +1266,15 @@ if (( estimate || preview || benchmark )); then
     measure_stage() {
         local stage=$1 start=$EPOCHREALTIME
         shift
-        ffmpeg -v error -nostdin -abort_on empty_output_stream "${inputs[@]}" -t "$limit" "$@"
+        "${runner[@]}" ffmpeg -v error -nostdin -abort_on empty_output_stream "${inputs[@]}" -t "$limit" "$@"
         elapsed=$(awk -v start="$start" -v end="$EPOCHREALTIME" 'BEGIN {printf "%.3f", end-start}')
         printf '%s: %ss\n' "$stage" "$elapsed"
     }
     if (( benchmark )); then
-        measure_stage 'Audio + EQ' -filter_complex "$audio_in,$firequalizer [eq]" \
-            -map '[ao]' -map '[eq]' -f null -
+        if (( ! ${#effects[@]} )); then
+            measure_stage 'Audio + EQ' -filter_complex "$audio_in,$firequalizer [eq]" \
+                -map '[ao]' -map '[eq]' -f null -
+        fi
         measure_stage 'Through spectrum + styling' \
             -filter_complex "$palette_graph $audio_in,$firequalizer,$showcqt [vis]" \
             -map '[ao]' -map '[vis]' -r "$fps" -fps_mode cfr -f null -

@@ -204,6 +204,34 @@ class RenderTests(unittest.TestCase):
             self.assertGreater(min(shared), 150)
             self.assertLess(max(shared) - min(shared), 15)
 
+    def test_phosphor_phase_notes_and_fade(self):
+        Image.new("RGB", (320, 180)).save(self.work / "black.png")
+        # Left-only A3, inverted A4, shared A5 and right-only A6.
+        self.ffmpeg("-f", "lavfi", "-i",
+                    "aevalsrc=0.12*(sin(2*PI*220*t)+sin(2*PI*440*t)+sin(2*PI*880*t))"
+                    "|0.12*(sin(2*PI*1760*t)-sin(2*PI*440*t)+sin(2*PI*880*t)):d=1.4:s=48000",
+                    "phase.wav")
+        self.command(ENCODER, "--profile", "phosphor", "--phase", "--fundamental",
+                     "--history", "1", "--fade", "0.8", "--crf", "13", "--fps", "20",
+                     "black.png", "phase.wav", "phase.mp4")
+        raw = self.ffmpeg("-ss", "1.15", "-i", "phase.mp4", "-frames:v", "1",
+                          "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+        frame = Image.frombytes("RGB", (1920, 1080), raw)
+        left, inverted, shared, right = [frame.getpixel((x, 580)) for x in (664, 856, 1048, 1240)]
+        self.assertGreater(left[0], left[2] + 60)
+        self.assertGreater(right[2], right[0] + 60)
+        self.assertGreater(min(inverted[0], inverted[2]), inverted[1] + 50)
+        self.assertLess(max(shared) - min(shared), 15)
+        self.assertGreater(min(shared), 2 * max(frame.getpixel((1048, 1050))))
+        self.assertGreater(frame.getpixel((856, 524))[1], frame.getpixel((1440, 524))[1] + 60)
+        self.assertGreater(frame.crop((0, 0, 220, 48)).convert("L").getextrema()[1], 150)
+
+    def test_waterfall_effect_validation(self):
+        for flags in (["--waterfall", "--fade", "1.2"], ["--bar", "--phase"],
+                      ["--waterfall", "--history", "0"], ["--waterfall", "--bloom", "nan"]):
+            with self.subTest(flags=flags):
+                self.command(ENCODER, *flags, "--dry-run", "https://example.invalid", fail=True)
+
     @unittest.skipUnless(shutil.which("yt-dlp"), "URL checks need yt-dlp")
     def test_url_cache(self):
         self.sources()
