@@ -3,6 +3,7 @@
 import base64
 import io
 import math
+from pathlib import Path
 import sys
 
 try:
@@ -65,8 +66,27 @@ def palette(width, colours):
     return image
 
 
+def sheet(directory, time, output, overwrite):
+    font = ImageFont.truetype("DejaVuSansMono.ttf", 18)
+    for i, name in enumerate(("fast", "classic", "bass")):
+        with Image.open(Path(directory) / (name + ".png")) as frame:
+            frame.thumbnail((800, 960), Image.Resampling.LANCZOS)
+            w, h = frame.size
+            if not i:
+                result = Image.new("RGB", (3*w + 4*12, h + 72), "#0e151a")
+                draw = ImageDraw.Draw(result)
+            x = 12 + i*(w + 12)
+            result.paste(frame, (x, 52))
+            draw.text((x, 15), f"0{i+1}  /  {name.upper()}", "#7dffcb", font=font)
+            draw.text((x+w, 15), time + " s", "#d3e0e7", font=font, anchor="ra")
+    with open(output, "wb" if overwrite == "-y" else "xb") as target:
+        result.save(target, "PNG")
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "palette":
+    if sys.argv[1] == "sheet":
+        sheet(*sys.argv[2:])
+    elif sys.argv[1] == "palette":
         _, _, w, stops, destination = sys.argv
         palette(int(w), stops).save(destination)
     else:

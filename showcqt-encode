@@ -79,6 +79,7 @@ Workflows:
   --estimate            measure a two-second sample and estimate size and time
   --preview             play up to six seconds, then ask before encoding
   --benchmark           time cumulative stages on a two-second sample
+  --sheet SECONDS       compare fast, classic and bass at one timestamp in a PNG
 
 Modes (default: --low):
   --low    Bar, axis and sonogram over background.
@@ -237,6 +238,7 @@ dry_run=0
 estimate=0
 preview=0
 benchmark=0
+sheet_time=""
 trim=0
 trim_start=""
 trim_len=""
@@ -300,6 +302,7 @@ while true; do
         --estimate)    estimate=1;           shift ;;
         --preview)     preview=1;            shift ;;
         --benchmark)   benchmark=1;          shift ;;
+        --sheet)       sheet_time="$2";      shift 2 ;;
         --trim)        trim=1;               shift ;;
         --trim-start)  trim_start="$2"; trim=1; shift 2 ;;
         --trim-len)    trim_len="$2";  trim=1; shift 2 ;;
@@ -332,14 +335,17 @@ esac
 crf=${crf:-${defaults[0]}}
 preset=${preset:-${defaults[1]}}
 fps=${fps:-${defaults[2]}}
-case "$analysis" in
-    "")       dsp=("${defaults[3]}" "${defaults[4]}" 0.33 classic) ;;
-    classic)  dsp=(1 0 0.33 classic) ;;
-    fast)     dsp=(1 1 0.17 adaptive) ;;
-    bass)     dsp=(2 2 0.66 adaptive) ;;
-    detail)   dsp=(6 2 1.0 adaptive) ;;
-    *) echo "Error: --analysis must be classic|fast|bass|detail" >&2; exit 1 ;;
-esac
+analysis_defaults() {
+    case "$1" in
+        "")       dsp=("${defaults[3]}" "${defaults[4]}" 0.33 classic) ;;
+        classic)  dsp=(1 0 0.33 classic) ;;
+        fast)     dsp=(1 1 0.17 adaptive) ;;
+        bass)     dsp=(2 2 0.66 adaptive) ;;
+        detail)   dsp=(6 2 1.0 adaptive) ;;
+        *) die "--analysis must be classic|fast|bass|detail" ;;
+    esac
+}
+analysis_defaults "$analysis"
 cqt_count=${cqt_count:-${dsp[0]}}
 fcount=${fcount:-${dsp[1]}}
 tc=${tc:-${dsp[2]}}
@@ -364,11 +370,14 @@ case "$palette" in
         stops=$palette ;;
 esac
 
-case "$window" in
-    classic) tlength='st(0,0.17); 384*tc / (384 / ld(0) + tc*f /(1-ld(0))) + 384*tc / (tc*f / ld(0) + 384 /(1-ld(0)))' ;;
-    adaptive) tlength='min(tc,max(0.012,48/f))' ;;
-    *) die "Unknown window: $window" ;;
-esac
+set_window() {
+    case "$1" in
+        classic) tlength='st(0,0.17); 384*tc / (384 / ld(0) + tc*f /(1-ld(0))) + 384*tc / (tc*f / ld(0) + 384 /(1-ld(0)))' ;;
+        adaptive) tlength='min(tc,max(0.012,48/f))' ;;
+        *) die "Unknown window: $1" ;;
+    esac
+}
+set_window "$window"
 case "$temperament" in equal|just|pythagorean) ;; *) die "Unknown temperament: $temperament" ;; esac
 case "$axis_mode" in
     auto)
@@ -416,7 +425,7 @@ case "$audio_codec" in
     aac) audio_flags=(-codec:a aac -b:a 384k) ;;
     flac)
         extension=mkv
-        [[ -z $output_arg || ${output_arg,,} == *.mkv ]] || die "FLAC and archive outputs require .mkv"
+        [[ -n $sheet_time || -z $output_arg || ${output_arg,,} == *.mkv ]] || die "FLAC and archive outputs require .mkv"
         audio_flags=(-codec:a flac -sample_fmt s32) ;;
     *) die "--audio must be aac or flac" ;;
 esac
@@ -428,6 +437,11 @@ else
     [[ $extension != mp4 ]] || video_flags+=(-movflags faststart)
 fi
 
+if [[ -n $sheet_time ]]; then
+    (( ! (dry_run || print_cmd || estimate || preview || benchmark || trim) )) || die "--sheet takes an absolute time; omit trim and other workflows"
+    [[ -z $output_arg || ${output_arg,,} == *.png ]] || die "Contact sheet output must end in .png"
+    extension=png
+fi
 check_output() {
     [[ $1 != -* ]] || die "Prefix output names starting with '-' with ./"
     [[ ! $1 -ef $input && ! $1 -ef $background ]] || die "Output aliases an input: $1"
@@ -478,7 +492,7 @@ fi
 dimensions=$(python3 - "$canvas_h" "$sono_h" "$fps" "$crf" "$cqt_count" "$fcount" \
     "$tc" "$basefreq" "$endfreq" "$bar_gain" "$sono_gain" "$bg_contrast" \
     "$bg_blur" "$bg_opacity" "$hue" "$left_hue" "$right_hue" "$frame_time" \
-    "$trim_start" "$trim_len" "$attack" "$a4" "$decay" "$persistence" <<'PY'
+    "$trim_start" "$trim_len" "$attack" "$a4" "$decay" "$persistence" "$sheet_time" <<'PY'
 import math
 import re
 import sys
@@ -494,7 +508,7 @@ def even(value):
     return round(value) + round(value) % 2
 
 (height, sono, fps, crf, count, fcount, tc, base, end, bar_gain, sono_gain,
- contrast, blur, opacity, hue, left, right, frame, start, length, attack, a4, decay, persistence) = sys.argv[1:]
+ contrast, blur, opacity, hue, left, right, frame, start, length, attack, a4, decay, persistence, sheet) = sys.argv[1:]
 height = int(height)
 axis = even(height * 32 / 1080)
 panel = number("sono-h", sono or str(even(height / 6)), 0, height - axis - 2, True)
@@ -527,6 +541,7 @@ number("left-hue", left or "0")
 number("right-hue", right or "0")
 number("frame-time", frame, 0)
 number("trim-start", start or "0", 0)
+number("sheet", sheet or "0", 0)
 if not number("trim-len", length, 0):
     sys.exit("Error: --trim-len must be positive")
 print(panel, even(height * 564 / 1080), axis)
@@ -960,15 +975,15 @@ if [[ $stereo != mix ]]; then
     showcqt="
         channelsplit = channel_layout=stereo [_L][_R];
         [_L] pan=stereo|c0=c0|c1=c0,
-        $(_showcqt_params "$_sz" "$_axh"),
+        @cqt@,
         hue = h=${left_hue:-0}, format=gbrp [_vis_L];
         [_R] pan=stereo|c0=c0|c1=c0,
-        $(_showcqt_params "$_sz" "$_axh"),
+        @cqt@,
         hue = h=${right_hue:-0}, format=gbrp${right_fx} [_vis_R];
         [_vis_L][_vis_R] $join
     "
 else
-    showcqt=$(_showcqt_params "$_sz" "$_axh")
+    showcqt="@cqt@"
 fi
 
 palette_input=()
@@ -1044,7 +1059,7 @@ else
 fi
 
 # Bar mode inserts the stack step before compositing; low mode omits it.
-filter_complex="
+graph_template="
         $palette_graph
         $background_in [overlay_image];
         $audio_in,
@@ -1099,6 +1114,40 @@ if [[ "$trim" -eq 1 ]]; then
     fi
     echo "Trim: ${trim_len}s from ${trim_start}s" >&2
 fi
+
+# A short pre-roll gives each analyser the same audio history without
+# decoding the entire track. Seek the background to the same instant.
+if [[ -n $sheet_time ]]; then
+    read -r seek offset <<< "$(awk -v t="$sheet_time" -v d="$duration" 'BEGIN {
+        if (d > 0 && t >= d) exit 1
+        printf "%.6f %.6f", (t > 1 ? t-1 : 0), (t > 1 ? 1 : t)
+    }')"
+    [[ -n $offset ]] || die "Sheet timestamp exceeds track duration"
+    bg_seek=()
+    bg_length=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$background")
+    if [[ $bg_length != N/A && -n $bg_length ]]; then
+        # Short live video holds its last frame; other videos loop.
+        bg_seek=(-ss "$(awk -v s="$seek" -v d="$bg_length" -v live="$yt_bg" 'BEGIN {
+            printf "%.6f", (d<=0 ? 0 : !live ? s%d : s<d ? s : d>1 ? d-1 : 0)
+        }')")
+    fi
+    for name in fast classic bass; do
+        analysis_defaults "$name"
+        cqt_count=${dsp[0]} fcount=${dsp[1]} tc=${dsp[2]}
+        set_window "${dsp[3]}"
+        params=$(_showcqt_params "$_sz" "$_axh")
+        graph=${graph_template//@cqt@/"$params"}
+        ffmpeg -v error -nostdin -abort_on empty_output_stream \
+            "${loop_flag[@]}" "${bg_seek[@]}" -i "$background" -ss "$seek" -i "$input" \
+            "${palette_input[@]}" -filter_complex "$graph; [ao]anullsink" \
+            -map '[vo]' -ss "$offset" -frames:v 1 -threads 1 -update 1 "$tmpdir/$name.png"
+    done
+    python3 "$script_dir/showcqt_art.py" sheet "$tmpdir" "$sheet_time" "$output" "$overwrite"
+    exit 0
+fi
+params=$(_showcqt_params "$_sz" "$_axh")
+filter_complex=${graph_template//@cqt@/"$params"}
+showcqt=${showcqt//@cqt@/"$params"}
 
 # Build the full ffmpeg argument list so --print-cmd can display it cleanly.
 # Trim flags are placed before the audio -i so ffmpeg seeks efficiently.

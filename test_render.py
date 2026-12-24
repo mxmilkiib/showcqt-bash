@@ -13,6 +13,8 @@ import tempfile
 import threading
 import unittest
 
+from PIL import Image
+
 
 ROOT = Path(__file__).resolve().parent
 ENCODER = ROOT / "showcqt-encode"
@@ -149,6 +151,25 @@ class RenderTests(unittest.TestCase):
         self.assertEqual((video["codec_name"], audio["codec_name"]), ("ffv1", "flac"))
         self.assertEqual(self.ffmpeg("-i", "stereo.wav", "-f", "s16le", "-"),
                          self.ffmpeg("-i", "archive.mkv", "-vn", "-f", "s16le", "-"))
+
+    def test_planning_and_comparison(self):
+        self.env["XDG_CONFIG_HOME"] = str(self.work)
+        plan = self.command(ENCODER, "--profile", "garage", "--quality", "preview",
+                            "--dry-run", "https://example.invalid/no-download")
+        self.assertIn(b"24 fps", plan)
+        self.assertIn(b"3840 bins", plan)
+        self.assertFalse((self.work / "showcqt-encode").exists())
+        self.sources()
+        self.command(ENCODER, "--profile", "garage", "--sheet", "0.4",
+                     "background.mp4", "mono track.wav", "compare.png")
+        with Image.open(self.work / "compare.png") as image:
+            # Ignore the captions: the actual spectral images should differ.
+            panels = [image.crop((x, 52, x+800, 502)).tobytes() for x in (12, 824, 1636)]
+            self.assertEqual(len(set(panels)), 3)
+        result = self.command(ENCODER, "--quality", "preview", "--estimate",
+                              "background.mp4", "mono track.wav", "sample.mp4")
+        self.assertIn(b"Estimate for", result)
+        self.assertFalse((self.work / "sample.mp4").exists())
 
     @unittest.skipUnless(shutil.which("yt-dlp"), "URL checks need yt-dlp")
     def test_url_cache(self):
