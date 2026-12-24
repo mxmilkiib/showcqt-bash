@@ -7,8 +7,8 @@
 #
 # When a single URL is given, yt-dlp fetches the best audio and extracts a
 # still frame from the video to use as the background automatically.
-# When two positional args are given, the first is the background image path
-# and the second is the audio file path (or URL).
+# A local background takes a second audio argument. Use --background to
+# explicitly pair a background URL with a separate audio file or URL.
 #
 # Modes:
 #   --bar       Bar-only display: bar reflected beneath, composited over bg.
@@ -16,8 +16,7 @@
 #
 # Flags:
 #   --yt-bg             Instead of a still frame, use the full video (contrast-
-#                       reduced) as a live background.  When the background arg
-#                       is not a URL, defaults to the rickroll.
+#                       reduced) as a live background. Local video is supported.
 #   --frame-time N      Seconds into the video to extract the still frame
 #                       (default: 30).
 #   --res hd|uhd|square Output resolution preset (default: hd).
@@ -68,6 +67,7 @@ showcqt-encode — render a showcqt visualisation over a background image.
 Usage:
   showcqt-encode [--bar|--low] [flags] URL [output]
   showcqt-encode [--bar|--low] [flags] background input [output]
+  showcqt-encode [flags] --background PATH_OR_URL input [output]
 
 Modes (default: --low):
   --low    Bar, axis and sonogram over background.
@@ -75,8 +75,11 @@ Modes (default: --low):
 
 Input:
   A single URL uses yt-dlp for both audio and background (colour-matched
-  still frame).  Two positional args: first is background image/video,
-  second is audio file or URL.
+  still frame). With a local background image/video, supply audio as a
+  file or URL. A leading URL always means URL [output].
+  --background PATH_OR_URL  separate background (URL selects a still unless --yt-bg)
+  -o, --output PATH        output instead of the final positional argument
+  --overwrite              allow replacing an existing output (default: refuse)
 
 Quality presets (applied before individual flags, so flags override):
   --quality preview  crf=32  preset=ultrafast  fps=24  count=1  fcount=0  (instant check)
@@ -159,6 +162,9 @@ bar_gain="2"
 sono_gain="4"
 quality=""
 test_mode=0
+background_arg=""
+output_arg=""
+overwrite=-n
 crf="" preset="" fps="" cqt_count="" fcount=""
 tc="0.33"
 basefreq="20"
@@ -173,8 +179,8 @@ trim_len=""
 # Consume all leading flags before the positional arguments.
 while true; do
     case "${1:-}" in
-        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--trim|--help|--) ;;
-        --*)
+        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--trim|--help|--) ;;
+        --*|-o)
             if [[ -z "${2:-}" || "$2" == --* ]]; then
                 echo "Error: missing value or unknown option: $1" >&2
                 exit 1
@@ -184,6 +190,9 @@ while true; do
         --bar)         mode="bar";           shift ;;
         --low)         mode="low";           shift ;;
         --yt-bg)       yt_bg=1;              shift ;;
+        --background)  background_arg="$2";  shift 2 ;;
+        -o|--output)   output_arg="$2";      shift 2 ;;
+        --overwrite)   overwrite=-y;         shift ;;
         --vertical)    vertical=1;           shift ;;
         --res)         res="${2:-hd}";       shift 2 ;;
         --contrast)    bg_contrast="$2";     shift 2 ;;
@@ -244,29 +253,36 @@ fps=${fps:-${defaults[2]}}
 cqt_count=${cqt_count:-${defaults[3]}}
 fcount=${fcount:-${defaults[4]}}
 
-if [[ $# -lt 1 || $# -gt 3 || ( $# -eq 1 && "$1" != http://* && "$1" != https://* ) ]]; then
-    echo "Usage: showcqt-encode [flags] URL [output] | background input [output]" >&2
-    exit 1
+die() { echo "Error: $*" >&2; exit 1; }
+is_url() { [[ $1 == http://* || $1 == https://* ]]; }
+
+url_mode=0
+if [[ -n $background_arg ]]; then
+    background=$background_arg
+elif is_url "${1:-}"; then
+    url_mode=1
+    background=$1
+else
+    (( $# >= 2 )) || die "Expected URL or background and audio. See --help."
+    background=$1
+    shift
+fi
+(( $# == 1 || $# == 2 )) || die "Expected input and optional output. See --help."
+input=$1
+if (( $# == 2 )); then
+    [[ -z $output_arg ]] || die "Specify output only once."
+    output_arg=$2
 fi
 
-# Single-URL mode: one positional arg that is a URL means use it for both
-# audio and background (still frame extracted at --frame-time seconds).
-if [[ $test_mode -eq 1 || $# -eq 1 || ( $# -eq 2 && "$2" != http://* && "$2" != https://* && ! -f "$2" ) ]] \
-   && [[ "$1" == http://* || "$1" == https://* ]]; then
-    url_mode=1
-    source_url="$1"
-    background=""   # filled after download
-    input=""        # filled after download
-    output_arg="${2:-}"
-else
-    url_mode=0
-    background="$1"
-    input="$2"
-    output_arg="${3:-}"
-fi
+check_output() {
+    [[ $1 != -* ]] || die "Prefix output names starting with '-' with ./"
+    [[ ! $1 -ef $input && ! $1 -ef $background ]] || die "Output aliases an input: $1"
+    [[ $overwrite == -y || ! -e $1 ]] || die "Output exists: $1 (use --overwrite)"
+}
+[[ -z $output_arg ]] || check_output "$output_arg"
 
 deps=(ffmpeg ffprobe python3 gawk)
-if [[ $url_mode -eq 1 || $yt_bg -eq 1 || "$input" == http://* || "$input" == https://* ]]; then
+if is_url "$background" || is_url "$input"; then
     deps+=(yt-dlp)
 fi
 for _dep in "${deps[@]}"; do
@@ -429,7 +445,7 @@ _best_frame() {
 }
 
 # ---------------------------------------------------------------------------
-# SINGLE-URL MODE: download audio + extract still frame for background
+# URL INPUTS: download audio + extract still frame for background
 # ---------------------------------------------------------------------------
 
 # When one URL is given, yt-dlp fetches the best audio stream and the best
@@ -437,41 +453,8 @@ _best_frame() {
 
 yt_title=""
 
-if [[ "$url_mode" -eq 1 ]]; then
-    echo "Fetching title from: $source_url" >&2
-    yt_title="$(_fetch_title "$source_url")"
-
-    echo "Fetching audio from: $source_url" >&2
-    input="$(_fetch_audio "$source_url" "$tmpdir")"
-
-    if [[ "$yt_bg" -eq 1 ]]; then
-        # Live video background: download video stream, apply contrast filter.
-        echo "Fetching background video from: $source_url" >&2
-        background="$(_fetch_video "$source_url" "$tmpdir")"
-    else
-        # Still frame background: download video, pick most saturated frame.
-        echo "Fetching video for still frame from: $source_url" >&2
-        yt_video="$(_fetch_video "$source_url" "$tmpdir")"
-        background="$tmpdir/background.png"
-        _best_frame "$yt_video" "$background"
-    fi
-else
-    # Two-arg mode: handle URL audio input if given.
-    if [[ "$input" == http://* || "$input" == https://* ]]; then
-        echo "Fetching audio from: $input" >&2
-        yt_title="$(_fetch_title "$input")"
-        input="$(_fetch_audio "$input" "$tmpdir")"
-    fi
-
-    # Handle --yt-bg with explicit background URL or rickroll default.
-    if [[ "$yt_bg" -eq 1 ]]; then
-        yt_bg_default="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-        if [[ "$background" != http://* && "$background" != https://* ]]; then
-            background="$yt_bg_default"
-        fi
-        echo "Fetching background video from: $background" >&2
-        background="$(_fetch_video "$background" "$tmpdir")"
-    fi
+if is_url "$input" && [[ -z $output_arg ]]; then
+    yt_title="$(_fetch_title "$input")"
 fi
 
 # ---------------------------------------------------------------------------
@@ -479,7 +462,7 @@ fi
 # ---------------------------------------------------------------------------
 
 if [[ -z "$output_arg" ]]; then
-    if [[ -n "$yt_title" ]]; then
+    if is_url "$input"; then
         # Sanitise the title: replace characters unsafe in filenames with _.
         safe_title="${yt_title//[^A-Za-z0-9._-]/_}"
         output="${safe_title}.showcqt${mode}.mp4"
@@ -489,6 +472,19 @@ if [[ -z "$output_arg" ]]; then
 else
     output="$output_arg"
 fi
+check_output "$output"
+
+if is_url "$input"; then
+    input="$(_fetch_audio "$input" "$tmpdir")"
+fi
+if is_url "$background"; then
+    background="$(_fetch_video "$background" "$tmpdir")"
+    if (( ! yt_bg )); then
+        _best_frame "$background" "$tmpdir/background.png"
+        background="$tmpdir/background.png"
+    fi
+fi
+check_output "$output"
 
 # ---------------------------------------------------------------------------
 # AXIS IMAGE (embedded base64 PNG, mode-specific)
@@ -862,7 +858,7 @@ fi
 # Build the full ffmpeg argument list so --print-cmd can display it cleanly.
 # Trim flags are placed before the audio -i so ffmpeg seeks efficiently.
 ffmpeg_cmd=(
-    ffmpeg -y
+    ffmpeg "$overwrite"
     "${loop_flag[@]}"
     -i "$background"
     "${trim_flags[@]}"
