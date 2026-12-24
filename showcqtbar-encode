@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Usage:
-# showcqtlow-encode background.png input-audio.mp3 [output-video.mp4]
+# showcqtbar-encode background.png input-audio.mp3 [output-video.mp4]
 
 background="$1"
 input="$2"
