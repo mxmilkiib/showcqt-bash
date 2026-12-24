@@ -3,6 +3,7 @@
 import array
 import functools
 import http.server
+import itertools
 import json
 import math
 import os
@@ -169,6 +170,70 @@ class RenderTests(unittest.TestCase):
                               "background.mp4", "mono track.wav", "sample.mp4")
         self.assertIn(b"Estimate for", result)
         self.assertFalse((self.work / "sample.mp4").exists())
+
+    def test_youtube_qhd_uhd_encoding(self):
+        Image.new("RGB", (320, 180)).save(self.work / "black.png")
+        self.ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=1.4", "tone.wav")
+        self.command(ENCODER, "--res", "qhd", "--youtube", "--quality", "preview",
+                     "--trim-start", "0", "--trim-len", "1.3",
+                     "black.png", "tone.wav", "qhd.mp4")
+        probe = json.loads(self.command("ffprobe", "-v", "error", "-show_streams",
+                                        "-of", "json", "qhd.mp4"))
+        video, audio = probe["streams"]
+        self.assertEqual((video["codec_name"], video["profile"]), ("h264", "High"))
+        self.assertEqual((video["width"], video["height"], video["pix_fmt"]),
+                         (2560, 1440, "yuv420p"))
+        self.assertEqual(video["r_frame_rate"], "24/1")
+        self.assertEqual((audio["codec_name"], audio["profile"], audio["sample_rate"]),
+                         ("aac", "LC", "48000"))
+        payload = (self.work / "qhd.mp4").read_bytes()
+        self.assertGreaterEqual(payload.find(b"moov"), 0)
+        self.assertLess(payload.find(b"moov"), payload.find(b"mdat"))
+        self.assertIn(b"elst", payload)
+        ctts = payload.find(b"ctts")
+        self.assertGreaterEqual(ctts, 0)
+        self.assertEqual(payload[ctts + 4], 1)
+        samples = array.array("h", self.ffmpeg("-i", "qhd.mp4", "-vn", "-ac", "1",
+                                               "-f", "s16le", "-"))
+        first = next((i for i, sample in enumerate(samples) if abs(sample) > 500), len(samples))
+        self.assertLess(first, 100)
+        frames = json.loads(self.command(
+            "ffprobe", "-v", "error", "-select_streams", "v",
+            "-show_entries", "frame=key_frame,pict_type,pts_time", "-of", "json",
+            "qhd.mp4"))["frames"]
+        key_times = [float(frame["pts_time"]) for frame in frames if frame["key_frame"]]
+        self.assertGreaterEqual(len(key_times), 3)
+        for actual, expected in zip(key_times, (0.0, 0.5, 1.0)):
+            self.assertAlmostEqual(actual, expected, places=3)
+        types = [frame["pict_type"] for frame in frames]
+        consecutive_b = max((len(list(group)) for kind, group in itertools.groupby(types)
+                             if kind == "B"), default=0)
+        self.assertEqual(consecutive_b, 2)
+
+        self.command(ENCODER, "--res", "uhd", "--youtube", "--quality", "preview",
+                     "--fps", "1", "--trim-start", "0", "--trim-len", "1.1",
+                     "black.png", "tone.wav", "uhd.mp4")
+        video = json.loads(self.command("ffprobe", "-v", "error", "-select_streams", "v",
+                                        "-show_streams", "-of", "json", "uhd.mp4"))["streams"][0]
+        self.assertEqual((video["profile"], video["width"], video["height"],
+                          video["pix_fmt"]), ("High", 3840, 2160, "yuv420p"))
+        plan = self.command(ENCODER, "--res", "qhd", "--vertical", "--youtube",
+                            "--dry-run", "background", "audio", "portrait.mp4")
+        self.assertIn(b"1440x2560", plan)
+        self.assertIn(b"30-frame GOP", plan)
+        fractional = self.command(ENCODER, "--youtube", "--fps", "30000/1001",
+                                  "--dry-run", "background", "audio", "fractional.mp4")
+        self.assertIn(b"15-frame GOP", fractional)
+
+    def test_youtube_validation(self):
+        for flags, output in [
+            (["--archive"], "upload.mp4"), (["--audio", "flac"], "upload.mp4"),
+            (["--depth", "10"], "upload.mp4"), (["--sheet", "0.5"], "upload.mp4"),
+            ([], "upload.mkv"), ([], "upload.mov"),
+        ]:
+            with self.subTest(flags=flags, output=output):
+                self.command(ENCODER, "--youtube", *flags, "--dry-run",
+                             "background", "audio", output, fail=True)
 
     def test_waterfall_tracks_channel_energy_down_to_last_row(self):
         Image.new("RGB", (320, 180)).save(self.work / "black.png")

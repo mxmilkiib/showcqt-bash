@@ -18,7 +18,7 @@ _showcqt_complete() {
             fi ;;
         --analysis) choices="classic fast bass detail" ;;
         --quality) choices="preview draft good high best" ;;
-        --res) choices="hd uhd square" ;;
+        --res) choices="hd qhd uhd square" ;;
         --axis) choices="auto notes hz off" ;;
         --temperament) choices="equal just pythagorean" ;;
         --window) choices="classic adaptive" ;;

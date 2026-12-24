@@ -20,9 +20,9 @@
 #                       reduced) as a live background. Local video is supported.
 #   --frame-time N      Seconds into the video to extract the still frame
 #                       (default: 30).
-#   --res hd|uhd|square Output resolution preset (default: hd).
+#   --res hd|qhd|uhd|square Output resolution preset (default: hd).
 #                         hd      1920x1080  (16:9 widescreen)
-#                         uhd     3840x2160  (4K widescreen)
+#                         qhd     2560x1440, uhd 3840x2160
 #                         square  1080x1080  (1:1)
 #   --vertical          Rotate the canvas to 9:16 portrait (1080x1920 for hd,
 #                       2160x3840 for uhd, 1080x1080 unchanged for square).
@@ -108,8 +108,15 @@ Quality presets (applied before individual flags, so flags override):
   render speed:    preview >> draft > good >= high >> best
 
 All flags and their defaults:
-  --res hd|uhd|square   output resolution (default: hd = 1920x1080)
+  --res hd|qhd|uhd|square
+                        output resolution: 1920x1080, 2560x1440,
+                        3840x2160 or 1080x1080 (default hd)
   --vertical            portrait orientation
+  --youtube             H.264 High Profile/AAC-LC MP4 for YouTube upload;
+                        48 kHz audio, faststart, negative CTS offsets,
+                        closed GOP at half the frame rate, at most two
+                        consecutive B frames, 8-bit 4:2:0 and quality high
+                        unless selected
   --fps N               visualiser framerate (default: 60)
   --crf N               x264 CRF (default: 19)
   --preset NAME         x264 preset (default: slow)
@@ -243,6 +250,7 @@ sono_h=""
 bar_gain="2"
 sono_gain="4"
 quality=""
+youtube=0
 test_mode=0
 background_arg=""
 output_arg=""
@@ -275,7 +283,7 @@ while true; do
         --reactive-notes|--octaves|--phase|--fundamental)
             [[ $1 != --phase ]] || phase=1
             effects+=("$1"); shift; continue ;;
-        --bar|--low|--waterfall|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--) ;;
+        --bar|--low|--waterfall|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--youtube|--) ;;
         --*|-o)
             if [[ -z "${2:-}" || "$2" == --* ]]; then
                 echo "Error: missing value or unknown option: $1" >&2
@@ -329,6 +337,7 @@ while true; do
         --basefreq)    basefreq="$2";        shift 2 ;;
         --endfreq)     endfreq="$2";         shift 2 ;;
         --quality)     quality="$2";         shift 2 ;;
+        --youtube)     youtube=1;            shift ;;
         --test)        test_mode=1; trim=1;  shift ;;
         --no-cache)    use_cache=0;          shift ;;
         --print-cmd)   print_cmd=1;          shift ;;
@@ -357,6 +366,10 @@ if (( test_mode )); then
     set -- 'https://www.youtube.com/watch?v=hE_8C33gm7A' "$@"
 fi
 trim_len=${trim_len:-45}
+if (( youtube )) && [[ -z $quality ]]; then
+    quality=high
+fi
+
 case "${quality:-good}" in
     preview) defaults=(32 ultrafast 24 1 0) ;;
     draft)   defaults=(28 veryfast  30 1 0) ;;
@@ -442,6 +455,13 @@ if (( $# == 2 )); then
     output_arg=$2
 fi
 
+if (( youtube )); then
+    (( ! archive )) || die "--youtube is H.264/AAC output; omit --archive"
+    [[ ${audio_codec:-aac} == aac ]] || die "--youtube requires AAC audio"
+    [[ ${depth:-8} == 8 ]] || die "--youtube uses 8-bit 4:2:0 SDR video"
+    [[ -z $sheet_time ]] || die "--sheet produces a comparison PNG, not a YouTube upload"
+    [[ -z $output_arg || ${output_arg,,} == *.mp4 ]] || die "--youtube output must end in .mp4"
+fi
 if (( archive )); then
     [[ ${depth:-10} == 10 && ${audio_codec:-flac} == flac ]] || die "--archive requires 10-bit video and FLAC"
     depth=10
@@ -456,7 +476,9 @@ case "$depth" in
 esac
 extension=mp4
 case "$audio_codec" in
-    aac) audio_flags=(-codec:a aac -b:a 384k) ;;
+    aac)
+        audio_flags=(-codec:a aac -b:a 384k)
+        (( ! youtube )) || audio_flags+=(-profile:a aac_low -ar 48000) ;;
     flac)
         extension=mkv
         [[ -n $sheet_time || -z $output_arg || ${output_arg,,} == *.mkv ]] || die "FLAC and archive outputs require .mkv"
@@ -465,10 +487,6 @@ case "$audio_codec" in
 esac
 if (( archive )); then
     output_fmt=yuv444p10le
-    video_flags=(-codec:v ffv1 -level 3 -slicecrc 1)
-else
-    video_flags=(-codec:v libx264 -crf "$crf" -qcomp 0.7 -preset "$preset")
-    [[ $extension != mp4 ]] || video_flags+=(-movflags faststart)
 fi
 
 if [[ -n $sheet_time ]]; then
@@ -507,10 +525,11 @@ done
 
 case "$res" in
     hd)     canvas_w=1920; canvas_h=1080 ;;
+    qhd)    canvas_w=2560; canvas_h=1440 ;;
     uhd)    canvas_w=3840; canvas_h=2160 ;;
     square) canvas_w=1080; canvas_h=1080 ;;
     *)
-        echo "Error: unknown --res value '$res' (hd|uhd|square)" >&2
+        echo "Error: unknown --res value '$res' (hd|qhd|uhd|square)" >&2
         exit 1
         ;;
 esac
@@ -554,10 +573,12 @@ panel = number("sono-h", sono or str(default_panel), 0, height - axis - 2, True)
 if panel % 2:
     sys.exit("Error: --sono-h must be even")
 try:
-    if Fraction(fps) <= 0 or not re.fullmatch(r"[0-9]+(?:[./][0-9]+)?", fps):
+    rate = Fraction(fps)
+    if rate <= 0 or not re.fullmatch(r"[0-9]+(?:[./][0-9]+)?", fps):
         raise ValueError
 except (ValueError, ZeroDivisionError):
     sys.exit("Error: --fps must be a positive frame rate")
+gop = max(1, int(rate / 2 + Fraction(1, 2)))
 number("crf", crf, 0, 51)
 number("count", count, 1, 30, True)
 number("fcount", fcount, 0, 10, True)
@@ -583,10 +604,10 @@ number("trim-start", start or "0", 0)
 number("sheet", sheet or "0", 0)
 if not number("trim-len", length, 0):
     sys.exit("Error: --trim-len must be positive")
-print(panel, even(height * 564 / 1080), axis)
+print(panel, even(height * 564 / 1080), axis, gop)
 PY
 )
-read -r sono_h bar_cqt_h low_axis_h <<< "$dimensions"
+read -r sono_h bar_cqt_h low_axis_h gop <<< "$dimensions"
 bar_axis_h=$(( 2 * bar_cqt_h - canvas_h ))
 if (( ${#effects[@]} )); then
     [[ $mode == waterfall && $stereo == mix && $palette == original ]] ||
@@ -602,6 +623,22 @@ case "$preset" in
     *) die "Unknown x264 preset: $preset" ;;
 esac
 
+if (( archive )); then
+    video_flags=(-codec:v ffv1 -level 3 -slicecrc 1)
+else
+    video_flags=(-codec:v libx264 -crf "$crf" -qcomp 0.7 -preset "$preset")
+    if (( youtube )); then
+        video_flags+=(-profile:v high -bf 2 -coder cabac -8x8dct 1 -flags +cgop -g "$gop")
+    fi
+    if [[ $extension == mp4 ]]; then
+        if (( youtube )); then
+            video_flags+=(-movflags faststart+negative_cts_offsets)
+        else
+            video_flags+=(-movflags faststart)
+        fi
+    fi
+fi
+
 if (( dry_run )); then
     duration=unknown
     if ! is_url "$input" && [[ -f $input ]]; then
@@ -611,6 +648,9 @@ if (( dry_run )); then
     bins=$((canvas_w * (10#$fcount == 0 ? (1920 + canvas_w - 1) / canvas_w : 10#$fcount)))
     printf 'Audio: %s\nBackground: %s\n' "$input" "$background"
     printf 'Canvas: %sx%s %s fps, %s-bit %s, %s / %s\n' "$canvas_w" "$canvas_h" "$fps" "$depth" "$mode" "${video_flags[1]}" "$audio_codec"
+    if (( youtube )); then
+        printf 'YouTube: High H.264/AAC-LC MP4, %s-frame GOP, at most two consecutive B-frames\n' "$gop"
+    fi
     printf 'Analysis: %s, %s bins, %s passes, tc=%s, %s-%s Hz, %s axis\n' "$window" "$bins" "$cqt_count" "$tc" "$basefreq" "$endfreq" "$axis_mode"
     printf 'Style: %s, %s stereo, %s weighting, decay=%s, persistence=%s\n' "$palette" "$stereo" "$weighting" "$decay" "$persistence"
     if (( ${#effects[@]} )); then printf 'Waterfall effects: %s\n' "${effects[*]}"; fi
