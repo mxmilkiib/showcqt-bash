@@ -30,8 +30,10 @@ def signals():
 
 def measure(work, analysis, name, notes):
     video = f"{analysis}-{name}.mp4"
+    # A single sample has little energy in each bin. Lift it above codec quantisation.
+    gain = ["--bar-gain", "6", "--sono-gain", "7"] if name == "impulse" else []
     subprocess.run([ENCODER, "--bar", "--quality", "preview", "--analysis", analysis,
-                    "--fps", str(FPS), "--axis", "off", "black.png", name + ".wav", video],
+                    "--fps", str(FPS), "--axis", "off", *gain, "black.png", name + ".wav", video],
                    cwd=work, check=True, stdout=subprocess.DEVNULL)
     strip = "2:0:514" if name == "impulse" else "16:0:498"
     raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", video, "-vf",
