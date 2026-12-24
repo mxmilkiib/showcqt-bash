@@ -124,6 +124,32 @@ class RenderTests(unittest.TestCase):
                      "background.mp4", "mono track.wav", "out.mp4")
         self.check_render("out.mp4", (1080, 1080), 24, 0.8)
 
+    def test_archive_stereo_and_black_level(self):
+        self.ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180",
+                    "-frames:v", "1", "-threads", "1", "black.png")
+        self.ffmpeg("-f", "lavfi", "-i",
+                    "aevalsrc=0.1*sin(2*PI*440*t)|0.1*sin(2*PI*880*t):d=0.6", "stereo.wav")
+        for output, options, fmt in [
+            ("deep.mp4", ["--depth", "10"], "yuv420p10le"),
+            ("archive.mkv", ["--archive"], "yuv444p10le"),
+        ]:
+            self.command(ENCODER, "--quality", "preview", "--analysis", "bass", "--bar",
+                         "--stereo", "split", "--palette", "tide", "--persistence", "2",
+                         "--decay", "0.7", "--axis", "notes", "--a4", "432",
+                         "--temperament", "just", *options, "black.png", "stereo.wav", output)
+            video, audio = json.loads(self.command("ffprobe", "-v", "error", "-show_streams",
+                                                    "-of", "json", output))["streams"]
+            self.assertEqual(video["pix_fmt"], fmt)
+            for y, expected in [(498, 856), (566, 1048)]:
+                strip = self.ffmpeg("-ss", "0.25", "-i", output, "-frames:v", "1", "-vf",
+                                     f"crop=1920:16:0:{y},format=gray", "-f", "rawvideo", "-")
+                self.assertLess(sum(strip) / len(strip), 10)
+                self.assertGreater(max(strip), 40)
+                self.assertAlmostEqual(strip.index(max(strip)) % 1920, expected, delta=10)
+        self.assertEqual((video["codec_name"], audio["codec_name"]), ("ffv1", "flac"))
+        self.assertEqual(self.ffmpeg("-i", "stereo.wav", "-f", "s16le", "-"),
+                         self.ffmpeg("-i", "archive.mkv", "-vn", "-f", "s16le", "-"))
+
     @unittest.skipUnless(shutil.which("yt-dlp"), "URL checks need yt-dlp")
     def test_url_cache(self):
         self.sources()

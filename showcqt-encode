@@ -100,6 +100,9 @@ All flags and their defaults:
   --fps N               visualiser framerate (default: 60)
   --crf N               x264 CRF (default: 19)
   --preset NAME         x264 preset (default: slow)
+  --depth 8|10          compositing and H.264 output depth (default 8)
+  --audio aac|flac      FLAC preserves input channels and uses Matroska
+  --archive             10-bit 4:4:4 FFV1 and FLAC in Matroska
   --bar-gain N          showcqt bar brightness gain (default: 2)
   --sono-gain N         showcqt sonogram brightness gain (default: 4)
   --sono-h N            even sonogram panel height px, --low only
@@ -173,6 +176,9 @@ stereo=""
 palette=original
 decay=0
 persistence=1
+depth=""
+audio_codec=""
+archive=0
 sono_h=""
 bar_gain="2"
 sono_gain="4"
@@ -201,7 +207,7 @@ trim_len=""
 # Consume all leading flags before the positional arguments.
 while true; do
     case "${1:-}" in
-        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--trim|--help|--) ;;
+        --bar|--low|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--) ;;
         --*|-o)
             if [[ -z "${2:-}" || "$2" == --* ]]; then
                 echo "Error: missing value or unknown option: $1" >&2
@@ -228,6 +234,9 @@ while true; do
         --palette)     palette="$2";         shift 2 ;;
         --decay)       decay="$2";           shift 2 ;;
         --persistence) persistence="$2";     shift 2 ;;
+        --depth)       depth="$2";           shift 2 ;;
+        --audio)       audio_codec="$2";     shift 2 ;;
+        --archive)     archive=1;            shift ;;
         --crf)         crf="$2";             shift 2 ;;
         --preset)      preset="$2";          shift 2 ;;
         --fps)         fps="$2";             shift 2 ;;
@@ -347,6 +356,35 @@ input=$1
 if (( $# == 2 )); then
     [[ -z $output_arg ]] || die "Specify output only once."
     output_arg=$2
+fi
+
+if (( archive )); then
+    [[ ${depth:-10} == 10 && ${audio_codec:-flac} == flac ]] || die "--archive requires 10-bit video and FLAC"
+    depth=10
+    audio_codec=flac
+fi
+depth=${depth:-8}
+audio_codec=${audio_codec:-aac}
+case "$depth" in
+    8) bg_fmt=gbrp; output_fmt=yuv420p ;;
+    10) bg_fmt=gbrp16le; output_fmt=yuv420p10le ;;
+    *) die "--depth must be 8 or 10" ;;
+esac
+extension=mp4
+case "$audio_codec" in
+    aac) audio_flags=(-codec:a aac -b:a 384k) ;;
+    flac)
+        extension=mkv
+        [[ -z $output_arg || ${output_arg,,} == *.mkv ]] || die "FLAC and archive outputs require .mkv"
+        audio_flags=(-codec:a flac -sample_fmt s32) ;;
+    *) die "--audio must be aac or flac" ;;
+esac
+if (( archive )); then
+    output_fmt=yuv444p10le
+    video_flags=(-codec:v ffv1 -level 3 -slicecrc 1)
+else
+    video_flags=(-codec:v libx264 -crf "$crf" -qcomp 0.7 -preset "$preset")
+    [[ $extension != mp4 ]] || video_flags+=(-movflags faststart)
 fi
 
 check_output() {
@@ -593,9 +631,9 @@ if [[ -z "$output_arg" ]]; then
     if is_url "$input"; then
         # Sanitise the title: replace characters unsafe in filenames with _.
         safe_title="${yt_title//[^A-Za-z0-9._-]/_}"
-        output="${safe_title}.showcqt${mode}.mp4"
+        output="${safe_title}.showcqt${mode}.$extension"
     else
-        output="$(basename "$input").showcqt${mode}.mp4"
+        output="$(basename "$input").showcqt${mode}.$extension"
     fi
 else
     output="$output_arg"
@@ -767,7 +805,7 @@ if [[ "$bg_vignette" -eq 1 ]]; then
         vignette"
 fi
 
-background_in="[0:v:0]scale=${canvas_w}:${canvas_h}${bg_extra}, format=gbrp"
+background_in="[0:v:0]scale=${canvas_w}:${canvas_h}${bg_extra}, format=$bg_fmt"
 
 # ---------------------------------------------------------------------------
 # AUDIO INPUT CHAIN
@@ -777,13 +815,12 @@ background_in="[0:v:0]scale=${canvas_w}:${canvas_h}${bg_extra}, format=gbrp"
 # and muxer agree on timing.  asplit taps off the clean (pre-EQ) audio to
 # [ao] for the output stream before the EQ copy enters the filter graph.
 
-audio_in="
-    [1:a:0]asettb       =1/sr,
-    asetpts             = N,
-    aformat             =
-        channel_layouts = stereo,
-    asplit [ao]
-"
+audio_in="[1:a:0]asettb=1/sr,asetpts=N"
+if [[ $audio_codec == flac ]]; then
+    audio_in+=",asplit [ao],aformat=channel_layouts=stereo"
+else
+    audio_in+=",aformat=channel_layouts=stereo,asplit [ao]"
+fi
 
 # ---------------------------------------------------------------------------
 # SHOWCQT PARAMETERS (mode-specific)
@@ -919,15 +956,11 @@ merge_alpha="
 # FILTER GRAPH ASSEMBLY
 # ---------------------------------------------------------------------------
 
-# Bar mode inserts the stack step between showcqt and the split; low mode
-# omits both the stack and its trailing comma.
-filter_complex="
-        $palette_graph
-        $background_in [overlay_image];
-        $audio_in,
-        $firequalizer,
-        $showcqt,
-        $stack
+if [[ $depth == 10 ]]; then
+    # Screen in 16-bit RGB. Premultiplied YUV overlay lifts black on 10-bit paths.
+    composite="format=gbrp16le [spectrum]; [spectrum][overlay_image]blend=all_mode=screen"
+else
+    composite="
         split [overlay_base],
         $merge_alpha [overlay_top];
 
@@ -938,19 +971,29 @@ filter_complex="
         [overlay_middle][overlay_top]
         overlay                 =
             format              = gbrp:
-            alpha               = premultiplied,
+            alpha               = premultiplied"
+fi
 
+# Bar mode inserts the stack step before compositing; low mode omits it.
+filter_complex="
+        $palette_graph
+        $background_in [overlay_image];
+        $audio_in,
+        $firequalizer,
+        $showcqt,
+        $stack
+        $composite,
         scale                   =
             out_color_matrix    = bt709,
-        format                  = yuv420p [vo]
+        format                  = $output_fmt [vo]
 "
 
 # ---------------------------------------------------------------------------
 # ENCODE
 # ---------------------------------------------------------------------------
 
-# Audio: AAC 384 kbps from the clean [ao] tap (pre-EQ).
-# Video: x264, CRF and preset are tunable via --crf / --preset.
+# Audio: AAC 384 kbps or FLAC from the clean [ao] tap (pre-EQ).
+# Video: x264 with --crf / --preset or lossless FFV1 for archiving.
 # -movflags faststart moves the moov atom to the front for web streaming.
 # -stream_loop -1 loops a static background image for the full audio duration.
 # For a video background (--yt-bg), overlay holds its final frame if the
@@ -998,8 +1041,8 @@ ffmpeg_cmd=(
     -i "$input"
     "${palette_input[@]}"
     -filter_complex "$filter_complex"
-    -codec:a aac -b:a 384k
-    -codec:v libx264 -crf "$crf" -qcomp 0.7 -preset "$preset" -movflags faststart
+    "${audio_flags[@]}"
+    "${video_flags[@]}"
     -map '[vo]' -map '[ao]' -shortest
     -colorspace bt709 -color_range tv
     -color_primaries bt709 -color_trc bt709
