@@ -8,6 +8,27 @@ does not process the audio sent to the encoder.
 The default output is H.264 video with stereo AAC. FLAC audio and lossless
 FFV1 video are optional.
 
+## Screenshots
+
+![Centred waterfall visualisation with note strip and descending history](docs/screenshots/waterfall.png)
+
+The centred waterfall: shared stereo energy in white, left-only energy in
+orange and right-only energy in blue.
+
+![Phosphor waterfall with luminous contours and reactive notes](docs/screenshots/phosphor.png)
+
+The phosphor profile: a fine spectral contour, reactive note strip, stereo
+colour and four seconds of gently fading history.
+
+![Fast, classic and bass analysis presets at the same timestamp](docs/screenshots/waterfall-presets.png)
+
+A contact sheet comparing the fast, classic and bass analysis presets at the
+same timestamp. The bass preset separates low-frequency detail more clearly,
+at the cost of longer transient tails.
+
+All three stills show 01:10-01:22 of Diamond Cuts' *The Elbow Shuffle*,
+used under CC BY-NC 4.0. See the [example](#uk-speed-garage-example) below.
+
 ## Run from a checkout
 
 No build step. Keep the Python helpers and `profiles/` beside the encoder.
@@ -60,7 +81,8 @@ via yt-dlp on a cache miss and writes `examples/the-elbow-shuffle-waterfall.mp4`
 The stills sample 01:18. Each style and title setting gets separate filenames.
 Existing renders are not overwritten. `--benchmark` only measures a sample.
 Credits and licensing are in the MP4 comment and PNG descriptions rather than
-on the artwork. The source and renders are not committed.
+on the artwork. The source and generated example outputs are not committed;
+the curated copies under `docs/screenshots/` are documentation assets.
 
 Music: [Diamond Cuts / Toucan Music](https://www.toucanmusic.com/releases/tou355),
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
