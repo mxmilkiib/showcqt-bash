@@ -378,9 +378,9 @@ h3 {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: minmax(9rem, 0.2fr) minmax(0, 1fr);
-  gap: 0.45rem 1.2rem;
+  gap: 0.3rem 0.8rem;
   align-items: start;
-  padding: 0.7rem 0.9rem;
+  padding: 0.45rem 0.7rem;
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.038);
 }
@@ -397,10 +397,10 @@ h3 {
 .lineage ul {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem 1.1rem;
+  gap: 0.3rem 0.8rem;
   padding: 0;
   font-size: 0.88rem;
-  line-height: 1.45;
+  line-height: 1.35;
   list-style: none;
 }
 
