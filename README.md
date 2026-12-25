@@ -6,7 +6,8 @@ axis. Choose a centred waterfall (`--waterfall`), a shallow sonogram
 (`--low`, the CLI default), or mirrored bars (`--bar`). The visual equaliser
 does not process the audio sent to the encoder.
 The default output is H.264 video with stereo AAC. FLAC audio and lossless
-FFV1 video are optional.
+FFV1 video are optional. See the [project page](https://mxmilkiib.github.io/showcqt-bash/)
+for a visual overview.
 
 ## Screenshots
 

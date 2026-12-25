@@ -1,9 +1,10 @@
 # showcqt-bash project status - 2026-12-25
 
-**The combined encoder and both standalone commands are now versioned locally.**
-The local branch includes [usage instructions](README.md), automated render
-tests and CI configuration. The remote fork still lacks these changes.
-Upstream licensing remains the main unresolved distribution question.
+**The combined encoder and both standalone commands are now versioned.**
+The branch includes [usage instructions](README.md), automated render
+tests, CI configuration and a [GitHub Pages project page](https://mxmilkiib.github.io/showcqt-bash/)
+published from `docs/` on `master`. Upstream licensing remains the main
+unresolved distribution question.
 
 ## Upstream check
 
