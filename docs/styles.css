@@ -32,14 +32,14 @@
 
 :root {
   color-scheme: dark;
-  --background: #05070b;
-  --background-soft: #0a0e15;
-  --panel: rgba(15, 21, 32, 0.82);
-  --panel-strong: #101722;
-  --text: #eef4ff;
-  --muted: #a8b3c4;
+  --background: #080c12;
+  --background-soft: #0d131b;
+  --panel: rgba(18, 25, 36, 0.78);
+  --panel-strong: #141c28;
+  --text: #c8d2df;
+  --muted: #93a1b3;
   --subtle: #718096;
-  --line: rgba(190, 210, 235, 0.16);
+  --line: rgba(190, 210, 235, 0.12);
   --orange: #ff9400;
   --blue: #2f86ff;
   --mint: #7ce8c7;
@@ -65,7 +65,7 @@ body {
   background:
     radial-gradient(circle at 18% 0%, rgba(255, 148, 0, 0.16), transparent 31rem),
     radial-gradient(circle at 86% 12%, rgba(47, 134, 255, 0.18), transparent 35rem),
-    linear-gradient(180deg, #070a10 0%, var(--background) 46%, #030406 100%);
+    linear-gradient(180deg, #0a0f16 0%, var(--background) 46%, #05080d 100%);
   color: var(--text);
   font-size: 16px;
   line-height: 1.6;
@@ -92,13 +92,13 @@ video {
 }
 
 a {
-  color: #bcd7ff;
+  color: #9dbde6;
   text-decoration: none;
 }
 
 a:hover,
 a:focus-visible {
-  color: #ffffff;
+  color: #d7e1ec;
   text-decoration: underline;
   text-underline-offset: 0.22em;
 }
@@ -108,7 +108,7 @@ code {
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 0;
   background: rgba(255, 255, 255, 0.055);
-  color: #d9e8ff;
+  color: #b6c8dd;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 0.92em;
 }
@@ -154,7 +154,7 @@ main,
   padding: 0.78rem;
   border: 1px solid var(--line);
   border-radius: 0;
-  background: rgba(5, 7, 11, 0.62);
+  background: rgba(8, 12, 18, 0.62);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.26);
   backdrop-filter: blur(16px);
 }
@@ -187,7 +187,7 @@ main,
     linear-gradient(90deg, transparent 46%, rgba(255, 255, 255, 0.85) 47% 53%, transparent 54%),
     radial-gradient(circle at 30% 65%, var(--orange) 0 16%, transparent 17%),
     radial-gradient(circle at 70% 35%, var(--blue) 0 16%, transparent 17%),
-    #070b12;
+    #0a0f16;
   box-shadow: 0 0 18px rgba(47, 134, 255, 0.35);
 }
 
@@ -275,7 +275,7 @@ h3 {
 .lede-list {
   margin: 0;
   padding: 0;
-  color: #c8d4e6;
+  color: #aebbc9;
   font-size: clamp(1.02rem, 1.7vw, 1.16rem);
   list-style: none;
 }
@@ -362,7 +362,7 @@ h3 {
 
 .hero-facts dd {
   margin: 0.2rem 0 0;
-  color: #d8e3f4;
+  color: #bfcbd9;
   font-size: 0.92rem;
 }
 
@@ -557,7 +557,7 @@ figcaption {
   overflow: hidden;
   border: 1px solid rgba(210, 226, 255, 0.18);
   border-radius: 0;
-  background: #070a0f;
+  background: #0a0f16;
   box-shadow: var(--shadow);
 }
 
@@ -592,7 +592,7 @@ figcaption {
   overflow-x: auto;
   margin: 0;
   padding: 1.25rem;
-  color: #dbe8fa;
+  color: #bdcddb;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 0.88rem;
   line-height: 1.7;
