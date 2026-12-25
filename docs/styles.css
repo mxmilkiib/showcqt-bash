@@ -310,6 +310,7 @@ h3 {
   display: flex;
   gap: 0.8rem;
   flex-wrap: wrap;
+  justify-content: center;
   margin: 0;
 }
 
