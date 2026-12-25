@@ -291,9 +291,48 @@ class RenderTests(unittest.TestCase):
         self.assertGreater(frame.getpixel((856, 524))[1], frame.getpixel((1440, 524))[1] + 60)
         self.assertGreater(frame.crop((0, 0, 220, 48)).convert("L").getextrema()[1], 150)
 
+    def test_waterfall_colours_and_peaks(self):
+        Image.new("RGB", (320, 180)).save(self.work / "black.png")
+        self.ffmpeg("-f", "lavfi", "-i",
+                    "aevalsrc=0.14*sin(2*PI*220*t)+0.12*sin(2*PI*440*t)"
+                    "|0.12*sin(2*PI*440*t)+0.14*sin(2*PI*1760*t):d=1.4:s=48000",
+                    "tones.wav")
+        self.command(ENCODER, "--quality", "preview", "--fps", "20", "--trim-start", "0",
+                     "--trim-len", "1.2", "--waterfall", "--weighting", "flat",
+                     "--compression", "75", "--left-color", "ff0000", "--mid-color", "00ff00",
+                     "--right-color", "0000ff", "--peaks", "1", "--peak-color", "ff00ff",
+                     "--crf", "13", "black.png", "tones.wav", "colour.mp4")
+        video = json.loads(self.command("ffprobe", "-v", "error", "-select_streams", "v",
+                                        "-show_streams", "-of", "json", "colour.mp4"))["streams"][0]
+        self.assertEqual((video["width"], video["height"]), (1920, 1080))
+        raw = self.ffmpeg("-i", "colour.mp4", "-ss", "1", "-frames:v", "1",
+                          "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+        frame = Image.frombytes("RGB", (1920, 1080), raw)
+        left, shared, right = [frame.getpixel((x, 570)) for x in (664, 856, 1240)]
+        self.assertGreater(left[0], left[1] + 80)
+        self.assertGreater(left[0], left[2] + 40)
+        self.assertGreater(shared[1], shared[0] + 60)
+        self.assertGreater(shared[1], shared[2] + 60)
+        self.assertGreater(right[2], right[0] + 80)
+        self.assertGreater(right[2], right[1] + 40)
+        blue = [frame.getpixel((x, 570))[2] for x in range(656, 673)]
+        maximum = max(blue)
+        centre = sum(656 + i for i, value in enumerate(blue) if value == maximum) / blue.count(maximum)
+        self.assertAlmostEqual(centre, 663.5, delta=1.5)
+        self.assertGreater(maximum, 25)
+        self.assertLess(right[0], 30)
+        stride = 1920 * 3
+        rows = [max(raw[y * stride:(y + 1) * stride]) > 8 for y in range(1080)]
+        lower = max((y for y in range(564, 1080) if rows[y]), default=None)
+        self.assertIsNotNone(lower)
+        self.assertGreater(lower - 563, 12)
+        self.assertLess(lower - 563, 36)
+
     def test_waterfall_effect_validation(self):
         for flags in (["--waterfall", "--fade", "1.2"], ["--bar", "--phase"],
-                      ["--waterfall", "--history", "0"], ["--waterfall", "--bloom", "nan"]):
+                      ["--waterfall", "--history", "0"], ["--waterfall", "--bloom", "nan"],
+                      ["--waterfall", "--left-color", "red"], ["--waterfall", "--peaks", "1.1"],
+                      ["--waterfall", "--peak-range", "-1"]):
             with self.subTest(flags=flags):
                 self.command(ENCODER, *flags, "--dry-run", "https://example.invalid", fail=True)
 

@@ -26,15 +26,28 @@ def bounded(low, high):
     return parse
 
 
+def rgb(text):
+    if len(text) != 6:
+        raise argparse.ArgumentTypeError("expected RRGGBB")
+    try:
+        value = bytes.fromhex(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected RRGGBB") from exc
+    return np.array(tuple(value), dtype=np.float32) / 255
+
+
 def options():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    for option in ("contour", "bloom", "fade", "transients"):
+    for option in ("contour", "bloom", "fade", "transients", "peaks"):
         parser.add_argument("--" + option, type=bounded(0, 1), default=0)
     parser.add_argument("--fill", type=bounded(0, 1), default=1)
     parser.add_argument("--phosphor", type=bounded(0, 3), default=0)
     parser.add_argument("--stereo-boost", type=bounded(0, 5), default=1)
     parser.add_argument("--compression", type=bounded(0, 1000), default=0)
     parser.add_argument("--tilt", type=bounded(-6, 6), default=0)
+    parser.add_argument("--peak-range", type=bounded(0, 120), default=72)
+    for option in ("left-color", "mid-color", "right-color", "peak-color"):
+        parser.add_argument("--" + option, type=rgb)
     parser.add_argument("--history", type=bounded(0.1, 60))
     parser.add_argument("--note-release", type=bounded(0, 5))
     for flag in ("phase", "reactive-notes", "octaves", "fundamental", "check"):
@@ -61,13 +74,21 @@ def options():
     return args
 
 
-def stereo_colour(levels, boost, mid_side=None):
+def stereo_colour(levels, boost, mid_side=None, endpoints=None):
     """Keep common energy neutral. Equal mid/side power means no phase cue."""
+    if endpoints is None:
+        endpoints = (np.array([1, 0.58, 0], dtype=np.float32),
+                     np.ones(3, dtype=np.float32),
+                     np.array([0, 0.42, 1], dtype=np.float32))
+    left_colour, mid_colour, right_colour = endpoints
     left, right = levels[..., 0], levels[..., 1]
     peak = np.maximum(left, right)
     red = np.maximum(0, peak - boost * (peak - left))
     blue = np.maximum(0, peak - boost * (peak - right))
-    colour = np.stack((red, 0.58 * red + 0.42 * blue, blue), axis=-1)
+    common = np.minimum(red, blue)
+    colour = (common[..., None] * mid_colour +
+              (red - common)[..., None] * left_colour +
+              (blue - common)[..., None] * right_colour)
     if mid_side is not None:
         mid, side = mid_side[..., 0] ** 2, mid_side[..., 1] ** 2
         polarity = (side - mid) / (side + mid + 1e-10)
@@ -118,6 +139,15 @@ class Renderer:
         self.frequency = low * (high / low) ** ((np.arange(w) + 0.5) / w)
         self.tilt = (10 ** (args.tilt * np.log2(self.frequency / 440) / 20)).astype(np.float32)
         self.log_step = math.log(high / low) / w
+        self.endpoints = tuple(value if value is not None else default for value, default in (
+            (args.left_color, np.array([1, 0.58, 0], dtype=np.float32)),
+            (args.mid_color, np.ones(3, dtype=np.float32)),
+            (args.right_color, np.array([0, 0.42, 1], dtype=np.float32))))
+        self.peak_colour = args.peak_color if args.peak_color is not None else np.ones(3, dtype=np.float32)
+        span = 12 * math.log2(high / low)
+        bins = int(round(w * min(args.peak_range, span) / span))
+        positions = np.arange(max(0, bins), dtype=np.float32)
+        self.peak_weight = np.cos(0.5 * math.pi * positions / max(1, bins)) ** 2
         self.font = ImageFont.truetype("DejaVuSansMono.ttf", max(12, axis_h // 2)) if args.fundamental else None
         self.axis = None
         if args.axis_data:
@@ -129,13 +159,45 @@ class Renderer:
         self.key = np.searchsorted(np.sqrt(self.notes[:-1] * self.notes[1:]), self.frequency)
         self.held = np.zeros(len(self.notes), dtype=np.float32)
 
+    def tint_peaks(self, colour, amplitude):
+        # Emphasise genuine local maxima, fading the tint out across peak-range.
+        if not self.peak_weight.size:
+            return
+        limit = len(self.peak_weight)
+        peak_colour = self.peak_colour
+        kernel = np.array([1, 4, 6, 4, 1], dtype=np.float32) / 16
+        for row in range(amplitude.shape[0]):
+            part = amplitude[row, :limit]
+            threshold = max(0.005, part.max(initial=0) * 0.18)
+            smooth = np.convolve(part, kernel, mode="same")
+            peaks = np.flatnonzero((smooth[1:-1] > smooth[:-2]) &
+                                   (smooth[1:-1] >= smooth[2:]) &
+                                   (part[1:-1] > threshold)) + 1
+            if not peaks.size:
+                continue
+            width = amplitude.shape[1]
+            half = max(1, round(width / 1920))
+            amount_map = np.zeros(limit, dtype=np.float32)
+            centre_amount = self.args.peaks * self.peak_weight[peaks]
+            for offset in range(-half, half + 1):
+                valid = (peaks + offset >= 0) & (peaks + offset < limit)
+                indices = peaks[valid] + offset
+                amount = centre_amount[valid] * (1 - abs(offset) / (half + 1))
+                np.maximum.at(amount_map, indices, amount)
+            marked = np.flatnonzero(amount_map)
+            amount = amount_map[marked, None]
+            level = colour[row, marked].max(axis=1, keepdims=True)
+            colour[row, marked] = (colour[row, marked] * (1 - amount) +
+                                   level * peak_colour * amount)
+
     def analyse(self, strip):
-        # FFmpeg sends fourth-root power at unity gain. Recover amplitudes
-        # before compression, without the stock 19x display gain clipping them.
+        # FFmpeg sends fourth-root power through 8-bit channels. Unity gain
+        # avoids the clipped plateaus caused by the stock 19x display gain.
         amplitude = (strip[..., ::2].astype(np.float32) / 255) ** 2
         left_right = amplitude[:self.args.count] * self.tilt[None, :, None]
         mid_side = amplitude[self.args.count:] if self.args.phase else None
-        power = np.mean(left_right[0] ** 2, axis=1)
+        powers = np.mean(left_right ** 2, axis=2)
+        power = powers[0]
         height = np.minimum(1, (1.7 ** 2 * power) ** (1 / self.args.gamma[0]))
         k = self.args.compression
         if k:
@@ -143,7 +205,9 @@ class Renderer:
         else:
             intensity = np.minimum(1, left_right * 19)
         levels = intensity ** (2 / self.args.gamma[1])
-        colour = stereo_colour(levels, self.args.stereo_boost, mid_side)
+        colour = stereo_colour(levels, self.args.stereo_boost, mid_side, self.endpoints)
+        if self.args.peaks:
+            self.tint_peaks(colour, np.sqrt(powers))
         return height, colour, np.sqrt(power)
 
     def draw_top(self, height, colour):

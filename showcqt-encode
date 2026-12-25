@@ -157,6 +157,12 @@ Waterfall effects (mix stereo, original palette, NumPy and Pillow):
   --bloom N             soft spectrum glow, 0-1
   --phosphor SEC        peak trail half-life, 0-3
   --stereo-boost N      channel colour contrast, 0-5 (default 1)
+  --left-color RRGGBB   left-channel endpoint (default approximately ff9400)
+  --mid-color RRGGBB    shared stereo colour (default ffffff)
+  --right-color RRGGBB  right-channel endpoint (default approximately 006bff)
+  --peaks N             tint local spectral peaks, 0-1 (default 0)
+  --peak-range N        semitones from the bottom where peak tinting fades out (default 72)
+  --peak-color RRGGBB   peak tint colour (default ffffff)
   --phase               mark strongly opposed channels in magenta
   --reactive-notes      illuminate active note names and dots
   --note-release SEC    note half-life, 0-5 (default 0.2)
@@ -294,7 +300,7 @@ while true; do
         --bar)         mode="bar";           shift ;;
         --low)         mode="low";           shift ;;
         --waterfall)   mode="waterfall";     shift ;;
-        --contour|--fill|--bloom|--phosphor|--stereo-boost|--note-release|--history|--fade|--transients|--compression|--tilt)
+        --contour|--fill|--bloom|--phosphor|--stereo-boost|--left-color|--mid-color|--right-color|--peaks|--peak-range|--peak-color|--note-release|--history|--fade|--transients|--compression|--tilt)
             [[ $1 != --history ]] || history=$2
             effects+=("$1" "$2"); shift 2 ;;
         --yt-bg)       yt_bg=1;              shift ;;

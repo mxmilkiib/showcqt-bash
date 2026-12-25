@@ -191,6 +191,7 @@ the phase cue and frequency readout off. For individual effects, start with
  ./showcqt-encode --profile phosphor --trim-start 70 --trim-len 12 cover.png track.flac trace.mp4
  ./showcqt-encode --profile waterfall-detail --phase --stereo-boost 1.5 cover.png track.flac stereo.mp4
  ./showcqt-encode --waterfall --contour 0.9 --fill 0.6 --reactive-notes --history 5 cover.png track.flac notes.mp4
+ ./showcqt-encode --waterfall --peaks 0.8 --peak-color ff00ff cover.png track.flac peaks.mp4
 ```
 
 | Flag | Effect |
@@ -200,6 +201,12 @@ the phase cue and frequency readout off. For individual effects, start with
 | `--bloom 0.55` | Soft glow around bright spectrum features, 0-1. |
 | `--phosphor 0.07` | Trail half-life in seconds, 0-3. Unlike `--decay`, this affects only the upper panel. |
 | `--stereo-boost 1.7` | Increase orange/blue contrast, 0-5. Default 1; 0 makes channel levels neutral. |
+| `--left-color ff9400` | Left-channel endpoint as RRGGBB. The default is approximately the original orange. |
+| `--mid-color ffffff` | Shared stereo colour as RRGGBB. Default white. |
+| `--right-color 006bff` | Right-channel endpoint as RRGGBB. The default is approximately the original blue. |
+| `--peaks 0.8` | Blend local spectral peaks towards the peak colour, 0-1. Default 0. |
+| `--peak-range 72` | Semitones up from the lowest bin across which peak tinting fades, 0-120. |
+| `--peak-color ff00ff` | Peak tint as RRGGBB. Default white, which mainly neutralises channel-coloured peaks. |
 | `--phase` | Mark strong opposition in magenta. Adds a second mid/side analysis. |
 | `--reactive-notes` | Dim idle notes and illuminate the nearest note cells, including the dots. |
 | `--note-release 0.18` | Note half-life in seconds, 0-5. Implies reactive notes. Default 0.2. |
@@ -215,8 +222,11 @@ All effects require `--waterfall`, `--stereo mix` and `--palette original`
 (the latter two are defaults). Any effect flag selects the optional
 [renderer](showcqt_waterfall.py), even at zero. Omit the flags for the
 original FFmpeg-only rendering path. The effects renderer decodes local or
-cached audio separately for analysis and uses RGB screen blending. Allow
-extra CPU time. The output audio does not pass through the effects.
+cached audio separately for analysis and uses RGB screen blending. Analysis
+uses unity gain, avoiding the clipped plateaus caused by the usual 19x
+display gain. FFmpeg's `showcqt` output is 8-bit even when converted to a
+wider pixel format, so conversion alone cannot add numerical precision.
+Allow extra CPU time. The output audio does not pass through the effects.
 
 History resampling repeats rows or pools peaks when multiple samples share
 a row. It doesn't create extra time resolution. The phase cue compares side
