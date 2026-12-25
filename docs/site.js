@@ -1,45 +1,6 @@
 (() => {
   "use strict";
 
-  const fonts = [
-    {
-      body: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-      display: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-      tracking: "-0.045em"
-    },
-    {
-      body: '"Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif',
-      display: 'Futura, "Century Gothic", "Avenir Next", system-ui, sans-serif',
-      tracking: "-0.03em"
-    },
-    {
-      body: '"Helvetica Neue", Helvetica, Arial, sans-serif',
-      display: '"Helvetica Neue", Helvetica, Arial, sans-serif',
-      tracking: "-0.052em"
-    },
-    {
-      body: 'Verdana, Geneva, sans-serif',
-      display: '"Trebuchet MS", Verdana, sans-serif',
-      tracking: "-0.024em"
-    },
-    {
-      body: '"Segoe UI", Roboto, system-ui, sans-serif',
-      display: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
-      tracking: "-0.014em"
-    },
-    {
-      body: 'Ubuntu, Cantarell, "Segoe UI", system-ui, sans-serif',
-      display: 'Ubuntu, Cantarell, "Segoe UI", system-ui, sans-serif',
-      tracking: "-0.034em"
-    }
-  ];
-
-  const font = fonts[Math.floor(Math.random() * fonts.length)];
-  const root = document.documentElement;
-  root.style.setProperty("--font-body", font.body);
-  root.style.setProperty("--font-display", font.display);
-  root.style.setProperty("--heading-tracking", font.tracking);
-
   const image = document.getElementById("hero-image");
   const caption = document.getElementById("hero-caption");
   if (!image || !caption) return;
