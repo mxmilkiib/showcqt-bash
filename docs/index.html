@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>showcqt-bash - constant-Q music visualisation encoder</title>
+  <meta name="description" content="Offline constant-Q music visualisation encoding with FFmpeg: stereo waterfalls, calibrated note axes, luminous spectral effects and YouTube-ready output.">
+  <meta name="theme-color" content="#05070b">
+  <meta property="og:title" content="showcqt-bash">
+  <meta property="og:description" content="Render signal-faithful constant-Q music visualisations from the command line.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mxmilkiib.github.io/showcqt-bash/">
+  <meta property="og:image" content="https://mxmilkiib.github.io/showcqt-bash/screenshots/waterfall.png">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="hero">
+    <nav class="nav" aria-label="Project navigation">
+      <a class="brand" href="./" aria-label="showcqt-bash home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        showcqt-bash
+      </a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#examples">Examples</a>
+        <a href="#quickstart">Quick start</a>
+        <a class="nav-github" href="https://github.com/mxmilkiib/showcqt-bash">GitHub</a>
+      </div>
+    </nav>
+
+    <div class="hero-grid">
+      <section class="hero-copy" aria-labelledby="page-title">
+        <p class="eyebrow">Offline FFmpeg visualisation</p>
+        <h1 id="page-title">Constant-Q music videos with a signal-first stereo display.</h1>
+        <p class="lede">
+          Render waterfalls, sonograms and mirrored bar spectra over still images or video.
+          Shared stereo energy stays neutral, left-dominant energy burns orange and
+          right-dominant energy shines blue.
+        </p>
+        <div class="actions" aria-label="Primary actions">
+          <a class="button primary" href="https://github.com/mxmilkiib/showcqt-bash">View the repository</a>
+          <a class="button secondary" href="https://github.com/mxmilkiib/showcqt-bash#readme">Read the manual</a>
+        </div>
+        <dl class="hero-facts" aria-label="Project facts">
+          <div>
+            <dt>Render modes</dt>
+            <dd>waterfall, low, bar</dd>
+          </div>
+          <div>
+            <dt>Output</dt>
+            <dd>up to 2160p, archival options</dd>
+          </div>
+          <div>
+            <dt>Build step</dt>
+            <dd>none</dd>
+          </div>
+        </dl>
+      </section>
+
+      <figure class="hero-shot">
+        <img src="screenshots/waterfall.png" width="1920" height="1080" alt="Centred waterfall visualisation with a musical note strip and descending stereo history">
+        <figcaption>
+          The centred waterfall: white for common stereo energy, orange for left-only energy and blue for right-only energy.
+        </figcaption>
+      </figure>
+    </div>
+  </header>
+
+  <main id="content">
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="section-heading">
+        <p class="eyebrow">Capabilities</p>
+        <h2 id="features-title">Designed for repeatable renders, not real-time compromise.</h2>
+        <p>
+          The encoder combines FFmpeg's constant-Q transform with offline analysis,
+          calibrated notation and reproducible command-line profiles.
+        </p>
+      </div>
+
+      <div class="cards">
+        <article class="card">
+          <h3>Stereo structure</h3>
+          <p>Common energy remains neutral while channel-dominated energy separates into configurable endpoint colours. Strongly opposed channels can use a magenta phase cue.</p>
+        </article>
+        <article class="card">
+          <h3>Waterfall memory</h3>
+          <p>A centred note strip separates the live spectrum from a descending history with adjustable duration, fading, transient emphasis and row pooling.</p>
+        </article>
+        <article class="card">
+          <h3>Musical analysis</h3>
+          <p>Choose analysis presets, adaptive windows, frequency ranges, concert pitch and temperament. Generate note and frequency axes for the selected grid.</p>
+        </article>
+        <article class="card">
+          <h3>Luminous effects</h3>
+          <p>Add spectral contours, bloom, phosphor trails, reactive note illumination, octave highlighting, peak tinting and frequency-dependent colour.</p>
+        </article>
+        <article class="card">
+          <h3>Delivery formats</h3>
+          <p>Create H.264 and AAC output shaped for YouTube at 1080p, 1440p or 2160p. FLAC audio and lossless FFV1 archival output are also available.</p>
+        </article>
+        <article class="card">
+          <h3>CLI workflow</h3>
+          <p>Use reusable profiles, offline dry runs, contact-sheet comparisons, batch processing, shell completion and scaled internal rendering for faster previews.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section examples" id="examples" aria-labelledby="examples-title">
+      <div class="section-heading">
+        <p class="eyebrow">Examples</p>
+        <h2 id="examples-title">One passage, several visual interpretations.</h2>
+        <p>
+          These stills show 01:10-01:22 of Diamond Cuts' <cite>The Elbow Shuffle</cite>,
+          used under CC BY-NC 4.0.
+        </p>
+      </div>
+
+      <div class="gallery">
+        <figure>
+          <img src="screenshots/phosphor.png" width="1920" height="1080" alt="Phosphor waterfall with luminous spectral contours and reactive musical notes">
+          <figcaption>
+            <strong>Phosphor.</strong> Fine contours, bloom, reactive note lights and four seconds of gently fading stereo history.
+          </figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/waterfall.png" width="1920" height="1080" alt="Classic centred stereo waterfall visualisation">
+          <figcaption>
+            <strong>Waterfall.</strong> The restrained reference layout, with live spectrum above the note strip and history below.
+          </figcaption>
+        </figure>
+        <figure class="wide">
+          <img src="screenshots/waterfall-presets.png" width="2448" height="522" alt="Contact sheet comparing fast, classic and bass analysis presets at the same timestamp">
+          <figcaption>
+            <strong>Analysis comparison.</strong> Fast, classic and bass presets at the same timestamp. The bass preset separates low-frequency detail while extending transient tails.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section quickstart" id="quickstart" aria-labelledby="quickstart-title">
+      <div class="quickstart-copy">
+        <p class="eyebrow">Quick start</p>
+        <h2 id="quickstart-title">No build step. Bring FFmpeg and a shell.</h2>
+        <p>
+          Keep the Python helpers and profiles beside the encoder. Linux, Bash 5+,
+          FFmpeg with <code>showcqt</code> and <code>firequalizer</code>, Python 3,
+          Pillow and NumPy cover the full feature set. yt-dlp adds URL input.
+        </p>
+        <p>
+          See the <a href="https://github.com/mxmilkiib/showcqt-bash#readme">README</a> for installation packages, profiles, validation, batch rendering and output tuning.
+        </p>
+      </div>
+
+      <div class="terminal" role="group" aria-label="Example commands">
+        <div class="terminal-bar" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+        <pre><code>git clone https://github.com/mxmilkiib/showcqt-bash.git
+cd showcqt-bash
+
+./showcqt-encode --profile waterfall cover.png track.flac waterfall.mp4
+./showcqt-encode --profile phosphor cover.png track.flac phosphor.mp4
+./showcqt-encode --waterfall --peaks 0.8 --render-scale 50 cover.png track.flac preview.mp4</code></pre>
+      </div>
+    </section>
+
+    <section class="section split" aria-labelledby="control-title">
+      <div>
+        <p class="eyebrow">Control</p>
+        <h2 id="control-title">Tune the analysis separately from delivery.</h2>
+        <p>
+          Quality presets remain convenient defaults, while individual flags control frequency count,
+          analysis windows, display gain, compression, tilt, frame rate, resolution and codec settings.
+          Existing files stay safe unless <code>--overwrite</code> is explicit.
+        </p>
+      </div>
+      <ul class="feature-list">
+        <li><code>--analysis bass</code> for longer low-frequency windows.</li>
+        <li><code>--sheet</code> for same-timestamp preset comparisons.</li>
+        <li><code>--youtube --res qhd</code> for 1440p upload-oriented output.</li>
+        <li><code>--archive</code> for FFV1 video with FLAC audio.</li>
+        <li><code>--render-scale 50</code> for faster effects previews.</li>
+        <li><code>--dry-run</code> for network-free render planning.</li>
+      </ul>
+    </section>
+
+    <section class="section provenance" aria-labelledby="provenance-title">
+      <h2 id="provenance-title">Provenance and licensing</h2>
+      <p>
+        The project extends Muhammad Faiz's 2018 showcqt-bash scripts. The original repository does not
+        state a licence, so treat redistribution of the encoder conservatively and read the
+        <a href="https://github.com/mxmilkiib/showcqt-bash#provenance">provenance notes</a> before reuse.
+      </p>
+      <p>
+        Example imagery uses Diamond Cuts' <cite>The Elbow Shuffle</cite>, courtesy of
+        <a href="https://www.toucanmusic.com/releases/tou355">Toucan Music</a>, under
+        <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>.
+        That licence applies to the demonstration material, not to the encoder.
+      </p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>showcqt-bash - offline constant-Q music visualisation.</p>
+    <p><a href="https://github.com/mxmilkiib/showcqt-bash">Repository</a> · <a href="https://github.com/mxmilkiib/showcqt-bash/blob/master/PROJECT_STATUS.md">Project status</a> · <a href="https://github.com/mfcc64/showcqt-bash">Original upstream</a></p>
+  </footer>
+</body>
+</html>
