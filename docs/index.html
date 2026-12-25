@@ -45,28 +45,6 @@
           <a class="button primary" href="https://github.com/mxmilkiib/showcqt-bash">View the repository</a>
           <a class="button secondary" href="https://github.com/mxmilkiib/showcqt-bash#readme">Read the manual</a>
         </div>
-        <dl class="hero-facts" aria-label="Project facts">
-          <div>
-            <dt>Render modes</dt>
-            <dd>waterfall, low, bar</dd>
-          </div>
-          <div>
-            <dt>Output</dt>
-            <dd>up to 2160p, archival options</dd>
-          </div>
-          <div>
-            <dt>Build step</dt>
-            <dd>none</dd>
-          </div>
-        </dl>
-        <aside class="lineage" aria-labelledby="lineage-title">
-          <h2 id="lineage-title">Lineage and references</h2>
-          <ul>
-            <li>Original scripts: <a href="https://github.com/mfcc64/showcqt-bash">showcqt-bash</a> by <a href="https://github.com/mfcc64">Muhammad Faiz</a>.</li>
-            <li>Browser counterpart: <a href="https://github.com/mfcc64/youtube-musical-spectrum">youtube-musical-spectrum</a>, also by Muhammad Faiz.</li>
-            <li>Transform reference: <a href="https://ffmpeg.org/ffmpeg-filters.html#showcqt">FFmpeg's showcqt visualisation filter documentation</a>.</li>
-          </ul>
-        </aside>
       </section>
 
       <figure class="hero-shot">
@@ -75,6 +53,30 @@
           Waterfall: white for common stereo energy, orange for left-only energy and blue for right-only energy.
         </figcaption>
       </figure>
+
+      <dl class="hero-facts" aria-label="Project facts">
+        <div>
+          <dt>Render modes</dt>
+          <dd>waterfall, low, bar</dd>
+        </div>
+        <div>
+          <dt>Output</dt>
+          <dd>up to 2160p, archival options</dd>
+        </div>
+        <div>
+          <dt>Build step</dt>
+          <dd>none</dd>
+        </div>
+      </dl>
+
+      <aside class="lineage" aria-labelledby="lineage-title">
+        <h2 id="lineage-title">Lineage and references</h2>
+        <ul>
+          <li>Original scripts: <a href="https://github.com/mfcc64/showcqt-bash">showcqt-bash</a> by <a href="https://github.com/mfcc64">Muhammad Faiz</a>.</li>
+          <li>Browser counterpart: <a href="https://github.com/mfcc64/youtube-musical-spectrum">youtube-musical-spectrum</a>, also by Muhammad Faiz.</li>
+          <li>Transform reference: <a href="https://ffmpeg.org/ffmpeg-filters.html#showcqt">FFmpeg's showcqt visualisation filter documentation</a>.</li>
+        </ul>
+      </aside>
     </div>
   </header>
 
@@ -200,12 +202,17 @@
         <div class="terminal-bar" aria-hidden="true">
           <span></span><span></span><span></span>
         </div>
-        <pre><code>git clone https://github.com/mxmilkiib/showcqt-bash.git
+        <pre><code>git clone \
+  https://github.com/mxmilkiib/showcqt-bash.git
 cd showcqt-bash
 
-./showcqt-encode --profile waterfall cover.png track.flac waterfall.mp4
-./showcqt-encode --profile phosphor cover.png track.flac phosphor.mp4
-./showcqt-encode --waterfall --peaks 0.8 --render-scale 50 cover.png track.flac preview.mp4</code></pre>
+./showcqt-encode --profile waterfall \
+  cover.png track.flac waterfall.mp4
+./showcqt-encode --profile phosphor \
+  cover.png track.flac phosphor.mp4
+./showcqt-encode --waterfall \
+  --peaks 0.8 --render-scale 50 \
+  cover.png track.flac preview.mp4</code></pre>
       </div>
     </section>
 

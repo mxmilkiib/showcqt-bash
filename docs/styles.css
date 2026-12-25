@@ -143,7 +143,7 @@ main,
 }
 
 .hero {
-  padding: 1.2rem 0 4rem;
+  padding: 1.2rem 0 3.5rem;
 }
 
 .nav {
@@ -219,10 +219,11 @@ main,
 
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.82fr) minmax(340px, 1.18fr);
-  gap: clamp(2rem, 5vw, 4.5rem);
-  align-items: center;
-  padding-top: clamp(3rem, 8vw, 6.4rem);
+  grid-template-columns: minmax(320px, 0.98fr) minmax(0, 1.02fr);
+  column-gap: clamp(2rem, 4.5vw, 4rem);
+  row-gap: 1rem;
+  align-items: start;
+  padding-top: clamp(2.5rem, 6vw, 4.8rem);
 }
 
 .hero-copy {
@@ -256,12 +257,14 @@ h3 {
 
 h1 {
   margin-bottom: 1.35rem;
-  font-size: clamp(2.55rem, 6vw, 5rem);
+  font-size: clamp(2.4rem, 4.6vw, 3.75rem);
+  text-wrap: balance;
 }
 
 h2 {
   margin-bottom: 1rem;
-  font-size: clamp(1.85rem, 3.6vw, 3.1rem);
+  font-size: clamp(1.8rem, 3vw, 2.55rem);
+  text-wrap: balance;
 }
 
 h3 {
@@ -300,7 +303,7 @@ h3 {
   display: flex;
   gap: 0.8rem;
   flex-wrap: wrap;
-  margin: 2rem 0;
+  margin: 1.8rem 0 0;
 }
 
 .button {
@@ -335,6 +338,7 @@ h3 {
 
 .hero-facts {
   display: grid;
+  grid-column: 1 / -1;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.7rem;
   margin: 0;
@@ -363,14 +367,18 @@ h3 {
 }
 
 .lineage {
-  margin-top: 1.2rem;
-  padding: 1rem;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(9rem, 0.2fr) minmax(0, 1fr);
+  gap: 0.8rem 1.5rem;
+  align-items: start;
+  padding: 1rem 1.1rem;
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.038);
 }
 
 .lineage h2 {
-  margin-bottom: 0.68rem;
+  margin: 0;
   color: var(--subtle);
   font-size: 0.75rem;
   letter-spacing: 0.1em;
@@ -379,7 +387,31 @@ h3 {
 }
 
 .lineage ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem 1.2rem;
+  padding: 0;
   font-size: 0.88rem;
+  list-style: none;
+}
+
+.lineage li {
+  position: relative;
+  padding-left: 0.78rem;
+}
+
+.lineage li + li {
+  margin-top: 0;
+}
+
+.lineage li::before {
+  position: absolute;
+  top: 0.66em;
+  left: 0;
+  width: 0.32rem;
+  height: 0.32rem;
+  content: "";
+  background: var(--mint);
 }
 
 .hero-shot,
@@ -395,7 +427,7 @@ h3 {
 
 .hero-shot {
   position: relative;
-  transform: perspective(1300px) rotateX(1.5deg) rotateY(-4deg);
+  align-self: center;
 }
 
 .hero-shot::before {
@@ -423,20 +455,19 @@ figcaption {
 }
 
 .section {
-  padding: clamp(3.2rem, 7vw, 6rem) 0;
+  padding: clamp(2.8rem, 5vw, 4.5rem) 0;
   border-top: 1px solid var(--line);
 }
 
 .section-heading {
-  max-width: 47rem;
-  margin-bottom: 2rem;
+  max-width: 54rem;
+  margin-bottom: 2.2rem;
 }
 
 .section-list,
 .check-list,
 .card ul,
-.provenance-list,
-.lineage ul {
+.provenance-list {
   margin: 0;
   padding-left: 1.15rem;
   color: var(--muted);
@@ -446,8 +477,7 @@ figcaption {
 .section-list li + li,
 .check-list li + li,
 .card li + li,
-.provenance-list li + li,
-.lineage li + li {
+.provenance-list li + li {
   margin-top: 0.42rem;
 }
 
@@ -458,8 +488,7 @@ figcaption {
 .card li::marker,
 .section-list li::marker,
 .check-list li::marker,
-.provenance-list li::marker,
-.lineage li::marker {
+.provenance-list li::marker {
   color: var(--mint);
 }
 
@@ -472,7 +501,6 @@ figcaption {
 .card {
   position: relative;
   overflow: hidden;
-  min-height: 13rem;
   padding: 1.35rem;
   border: 1px solid var(--line);
   border-radius: 0;
@@ -522,7 +550,7 @@ figcaption {
   display: grid;
   grid-template-columns: minmax(0, 0.82fr) minmax(340px, 1.18fr);
   gap: clamp(1.5rem, 4vw, 3.6rem);
-  align-items: center;
+  align-items: start;
 }
 
 .terminal {
@@ -597,8 +625,14 @@ figcaption {
   padding-bottom: 3rem;
 }
 
-.provenance {
-  max-width: 55rem;
+.provenance-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem 2rem;
+}
+
+.provenance-list li + li {
+  margin-top: 0;
 }
 
 .footer {
@@ -626,16 +660,28 @@ figcaption {
     max-width: none;
   }
 
-  .hero-shot {
-    transform: none;
+  .lineage {
+    grid-template-columns: 1fr;
   }
 
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
+@media (min-width: 721px) and (max-width: 900px) {
   .video-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .video-grid figure:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .video-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -669,12 +715,20 @@ figcaption {
   .hero-facts,
   .cards,
   .gallery,
-  .video-grid {
+  .video-grid,
+  .lineage ul,
+  .provenance-list {
     grid-template-columns: 1fr;
   }
 
   .actions .button {
     width: 100%;
+  }
+
+  .terminal pre {
+    padding: 1rem;
+    font-size: 0.75rem;
+    line-height: 1.6;
   }
 
   .footer {
