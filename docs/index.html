@@ -13,6 +13,7 @@
   <meta property="og:image" content="https://mxmilkiib.github.io/showcqt-bash/screenshots/waterfall.png">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <script src="site.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
@@ -35,11 +36,11 @@
       <section class="hero-copy" aria-labelledby="page-title">
         <p class="eyebrow">Offline FFmpeg visualisation</p>
         <h1 id="page-title">Constant-Q music videos with a signal-first stereo display.</h1>
-        <p class="lede">
-          Render waterfalls, sonograms and mirrored bar spectra over still images or video.
-          Shared stereo energy stays neutral, left-dominant energy burns orange and
-          right-dominant energy shines blue.
-        </p>
+        <ul class="lede-list">
+          <li>Render centred waterfalls, shallow sonograms and mirrored bar spectra.</li>
+          <li>Keep shared stereo energy neutral while channel-dominant energy separates into colour.</li>
+          <li>Encode offline with calibrated note axes, reusable profiles and repeatable output.</li>
+        </ul>
         <div class="actions" aria-label="Primary actions">
           <a class="button primary" href="https://github.com/mxmilkiib/showcqt-bash">View the repository</a>
           <a class="button secondary" href="https://github.com/mxmilkiib/showcqt-bash#readme">Read the manual</a>
@@ -58,12 +59,20 @@
             <dd>none</dd>
           </div>
         </dl>
+        <aside class="lineage" aria-labelledby="lineage-title">
+          <h2 id="lineage-title">Lineage and references</h2>
+          <ul>
+            <li>Original scripts: <a href="https://github.com/mfcc64/showcqt-bash">showcqt-bash</a> by <a href="https://github.com/mfcc64">Muhammad Faiz</a>.</li>
+            <li>Browser counterpart: <a href="https://github.com/mfcc64/youtube-musical-spectrum">youtube-musical-spectrum</a>, also by Muhammad Faiz.</li>
+            <li>Transform reference: <a href="https://ffmpeg.org/ffmpeg-filters.html#showcqt">FFmpeg's showcqt visualisation filter documentation</a>.</li>
+          </ul>
+        </aside>
       </section>
 
       <figure class="hero-shot">
-        <img src="screenshots/waterfall.png" width="1920" height="1080" alt="Centred waterfall visualisation with a musical note strip and descending stereo history">
-        <figcaption>
-          The centred waterfall: white for common stereo energy, orange for left-only energy and blue for right-only energy.
+        <img id="hero-image" src="screenshots/waterfall.png" width="1920" height="1080" alt="Centred waterfall visualisation with a musical note strip and descending stereo history">
+        <figcaption id="hero-caption">
+          Waterfall: white for common stereo energy, orange for left-only energy and blue for right-only energy.
         </figcaption>
       </figure>
     </div>
@@ -74,36 +83,61 @@
       <div class="section-heading">
         <p class="eyebrow">Capabilities</p>
         <h2 id="features-title">Designed for repeatable renders, not real-time compromise.</h2>
-        <p>
-          The encoder combines FFmpeg's constant-Q transform with offline analysis,
-          calibrated notation and reproducible command-line profiles.
-        </p>
+        <ul class="section-list">
+          <li>FFmpeg supplies the constant-Q analysis.</li>
+          <li>Offline rendering permits slower, more deliberate visual processing.</li>
+          <li>Profiles and tests keep results reproducible.</li>
+        </ul>
       </div>
 
       <div class="cards">
         <article class="card">
           <h3>Stereo structure</h3>
-          <p>Common energy remains neutral while channel-dominated energy separates into configurable endpoint colours. Strongly opposed channels can use a magenta phase cue.</p>
+          <ul>
+            <li>Shared energy uses a configurable neutral colour.</li>
+            <li>Left and right dominance use configurable endpoint colours.</li>
+            <li>Strong phase opposition can use a magenta cue.</li>
+          </ul>
         </article>
         <article class="card">
           <h3>Waterfall memory</h3>
-          <p>A centred note strip separates the live spectrum from a descending history with adjustable duration, fading, transient emphasis and row pooling.</p>
+          <ul>
+            <li>Live spectrum above the note strip.</li>
+            <li>Descending stereo history below it.</li>
+            <li>Adjustable duration, fading, transients and row pooling.</li>
+          </ul>
         </article>
         <article class="card">
           <h3>Musical analysis</h3>
-          <p>Choose analysis presets, adaptive windows, frequency ranges, concert pitch and temperament. Generate note and frequency axes for the selected grid.</p>
+          <ul>
+            <li>Fast, classic, bass and detail analysis presets.</li>
+            <li>Adaptive windows, custom ranges, concert pitch and temperament.</li>
+            <li>Generated note and frequency axes.</li>
+          </ul>
         </article>
         <article class="card">
           <h3>Luminous effects</h3>
-          <p>Add spectral contours, bloom, phosphor trails, reactive note illumination, octave highlighting, peak tinting and frequency-dependent colour.</p>
+          <ul>
+            <li>Spectral contours, fill, bloom and phosphor trails.</li>
+            <li>Reactive notes, octave highlighting and fundamental estimation.</li>
+            <li>Peak tinting and frequency-dependent colour.</li>
+          </ul>
         </article>
         <article class="card">
           <h3>Delivery formats</h3>
-          <p>Create H.264 and AAC output shaped for YouTube at 1080p, 1440p or 2160p. FLAC audio and lossless FFV1 archival output are also available.</p>
+          <ul>
+            <li>H.264 and AAC shaped for YouTube at up to 2160p.</li>
+            <li>Landscape, portrait and square canvases.</li>
+            <li>FLAC audio and lossless FFV1 archival output.</li>
+          </ul>
         </article>
         <article class="card">
           <h3>CLI workflow</h3>
-          <p>Use reusable profiles, offline dry runs, contact-sheet comparisons, batch processing, shell completion and scaled internal rendering for faster previews.</p>
+          <ul>
+            <li>Reusable profiles, offline dry runs and render estimates.</li>
+            <li>Contact sheets, batch rendering and shell completion.</li>
+            <li>Scaled internal rendering for faster previews.</li>
+          </ul>
         </article>
       </div>
     </section>
@@ -111,31 +145,41 @@
     <section class="section examples" id="examples" aria-labelledby="examples-title">
       <div class="section-heading">
         <p class="eyebrow">Examples</p>
-        <h2 id="examples-title">One passage, several visual interpretations.</h2>
-        <p>
-          These stills show 01:10-01:22 of Diamond Cuts' <cite>The Elbow Shuffle</cite>,
-          used under CC BY-NC 4.0.
-        </p>
+        <h2 id="examples-title">One passage in stills and motion.</h2>
+        <ul class="section-list">
+          <li>Source passage: 01:10-01:22 of Diamond Cuts' <cite>The Elbow Shuffle</cite>.</li>
+          <li>Video loops: four seconds, 960x540, muted by default with sound available through the player controls.</li>
+          <li>Licence: CC BY-NC 4.0, with attribution retained here and in the image metadata.</li>
+        </ul>
       </div>
 
-      <div class="gallery">
+      <div class="video-grid" role="group" aria-label="Short video examples">
         <figure>
-          <img src="screenshots/phosphor.png" width="1920" height="1080" alt="Phosphor waterfall with luminous spectral contours and reactive musical notes">
-          <figcaption>
-            <strong>Phosphor.</strong> Fine contours, bloom, reactive note lights and four seconds of gently fading stereo history.
-          </figcaption>
+          <video src="videos/waterfall-loop.mp4" poster="screenshots/waterfall.png" width="960" height="540" autoplay muted loop playsinline controls preload="metadata"></video>
+          <figcaption><strong>Waterfall loop.</strong> The restrained stereo reference layout.</figcaption>
         </figure>
         <figure>
-          <img src="screenshots/waterfall.png" width="1920" height="1080" alt="Classic centred stereo waterfall visualisation">
-          <figcaption>
-            <strong>Waterfall.</strong> The restrained reference layout, with live spectrum above the note strip and history below.
-          </figcaption>
+          <video src="videos/phosphor-loop.mp4" poster="screenshots/phosphor.png" width="960" height="540" autoplay muted loop playsinline controls preload="metadata"></video>
+          <figcaption><strong>Phosphor loop.</strong> Contours, bloom, trails and reactive notes.</figcaption>
+        </figure>
+        <figure>
+          <video src="videos/waterfall-detail-loop.mp4" poster="screenshots/waterfall-detail.png" width="960" height="540" autoplay muted loop playsinline controls preload="metadata"></video>
+          <figcaption><strong>Detail loop.</strong> Longer bass analysis and denser frequency sampling.</figcaption>
+        </figure>
+      </div>
+
+      <div class="gallery" role="group" aria-label="Still image examples">
+        <figure>
+          <img src="screenshots/phosphor.png" width="1920" height="1080" loading="lazy" alt="Phosphor waterfall with luminous spectral contours and reactive musical notes">
+          <figcaption><strong>Phosphor still.</strong> Fine contours and gently fading stereo history.</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/waterfall-detail.png" width="1920" height="1080" loading="lazy" alt="Detailed centred waterfall with narrow low-frequency spectral peaks">
+          <figcaption><strong>Waterfall detail still.</strong> Narrower bass peaks and brighter quiet harmonics.</figcaption>
         </figure>
         <figure class="wide">
-          <img src="screenshots/waterfall-presets.png" width="2448" height="522" alt="Contact sheet comparing fast, classic and bass analysis presets at the same timestamp">
-          <figcaption>
-            <strong>Analysis comparison.</strong> Fast, classic and bass presets at the same timestamp. The bass preset separates low-frequency detail while extending transient tails.
-          </figcaption>
+          <img src="screenshots/waterfall-presets.png" width="2448" height="522" loading="lazy" alt="Contact sheet comparing fast, classic and bass analysis presets at the same timestamp">
+          <figcaption><strong>Analysis comparison.</strong> Fast, classic and bass presets at one timestamp.</figcaption>
         </figure>
       </div>
     </section>
@@ -144,14 +188,12 @@
       <div class="quickstart-copy">
         <p class="eyebrow">Quick start</p>
         <h2 id="quickstart-title">No build step. Bring FFmpeg and a shell.</h2>
-        <p>
-          Keep the Python helpers and profiles beside the encoder. Linux, Bash 5+,
-          FFmpeg with <code>showcqt</code> and <code>firequalizer</code>, Python 3,
-          Pillow and NumPy cover the full feature set. yt-dlp adds URL input.
-        </p>
-        <p>
-          See the <a href="https://github.com/mxmilkiib/showcqt-bash#readme">README</a> for installation packages, profiles, validation, batch rendering and output tuning.
-        </p>
+        <ul class="check-list">
+          <li>Keep the Python helpers and profiles beside the encoder.</li>
+          <li>Use Linux, Bash 5+, Python 3, Pillow, NumPy and FFmpeg with <code>showcqt</code> and <code>firequalizer</code>.</li>
+          <li>Add yt-dlp for URL input.</li>
+          <li>Read the <a href="https://github.com/mxmilkiib/showcqt-bash#readme">README</a> for packages, profiles, validation and tuning.</li>
+        </ul>
       </div>
 
       <div class="terminal" role="group" aria-label="Example commands">
@@ -171,11 +213,11 @@ cd showcqt-bash
       <div>
         <p class="eyebrow">Control</p>
         <h2 id="control-title">Tune the analysis separately from delivery.</h2>
-        <p>
-          Quality presets remain convenient defaults, while individual flags control frequency count,
-          analysis windows, display gain, compression, tilt, frame rate, resolution and codec settings.
-          Existing files stay safe unless <code>--overwrite</code> is explicit.
-        </p>
+        <ul class="section-list">
+          <li>Start with quality presets, then override individual flags.</li>
+          <li>Control frequency count, windows, gain, compression, tilt, frame rate and codecs.</li>
+          <li>Existing files stay safe unless <code>--overwrite</code> is explicit.</li>
+        </ul>
       </div>
       <ul class="feature-list">
         <li><code>--analysis bass</code> for longer low-frequency windows.</li>
@@ -189,17 +231,13 @@ cd showcqt-bash
 
     <section class="section provenance" aria-labelledby="provenance-title">
       <h2 id="provenance-title">Provenance and licensing</h2>
-      <p>
-        The project extends Muhammad Faiz's 2018 showcqt-bash scripts. The original repository does not
-        state a licence, so treat redistribution of the encoder conservatively and read the
-        <a href="https://github.com/mxmilkiib/showcqt-bash#provenance">provenance notes</a> before reuse.
-      </p>
-      <p>
-        Example imagery uses Diamond Cuts' <cite>The Elbow Shuffle</cite>, courtesy of
-        <a href="https://www.toucanmusic.com/releases/tou355">Toucan Music</a>, under
-        <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>.
-        That licence applies to the demonstration material, not to the encoder.
-      </p>
+      <ul class="provenance-list">
+        <li><strong>Encoder lineage.</strong> The standalone scripts and embedded note strips originate in Muhammad Faiz's <a href="https://github.com/mfcc64/showcqt-bash">showcqt-bash</a>.</li>
+        <li><strong>Related visualiser.</strong> Several stereo colour, peak and scaling ideas come from Muhammad Faiz's <a href="https://github.com/mfcc64/youtube-musical-spectrum">youtube-musical-spectrum</a>.</li>
+        <li><strong>Analysis reference.</strong> The transform pipeline uses FFmpeg's documented <a href="https://ffmpeg.org/ffmpeg-filters.html#showcqt">showcqt</a> filter.</li>
+        <li><strong>Licence caution.</strong> The original repository states no licence. Read the <a href="https://github.com/mxmilkiib/showcqt-bash#provenance">provenance notes</a> before redistribution.</li>
+        <li><strong>Demo music.</strong> Diamond Cuts' <cite>The Elbow Shuffle</cite>, courtesy of <a href="https://www.toucanmusic.com/releases/tou355">Toucan Music</a>, uses <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>.</li>
+      </ul>
     </section>
   </main>
 

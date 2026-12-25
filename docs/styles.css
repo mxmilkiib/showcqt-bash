@@ -13,8 +13,11 @@
   --mint: #7ce8c7;
   --magenta: #ff4fd8;
   --shadow: 0 28px 90px rgba(0, 0, 0, 0.52);
-  --radius: 22px;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --radius: 0;
+  --font-body: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: var(--font-body);
+  --heading-tracking: -0.045em;
+  font-family: var(--font-body);
 }
 
 * {
@@ -49,7 +52,8 @@ body::before {
   mask-image: linear-gradient(to bottom, black, transparent 78%);
 }
 
-img {
+img,
+video {
   display: block;
   max-width: 100%;
   height: auto;
@@ -70,7 +74,7 @@ a:focus-visible {
 code {
   padding: 0.1em 0.32em;
   border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 0.4em;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.055);
   color: #d9e8ff;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
@@ -89,7 +93,7 @@ pre code {
   left: 0.8rem;
   z-index: 20;
   padding: 0.65rem 0.9rem;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--text);
   color: var(--background);
   transform: translateY(-250%);
@@ -117,7 +121,7 @@ main,
   gap: 1rem;
   padding: 0.78rem;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(5, 7, 11, 0.62);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.26);
   backdrop-filter: blur(16px);
@@ -146,7 +150,7 @@ main,
   width: 1.45rem;
   height: 1.45rem;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 50%;
+  border-radius: 0;
   background:
     linear-gradient(90deg, transparent 46%, rgba(255, 255, 255, 0.85) 47% 53%, transparent 54%),
     radial-gradient(circle at 30% 65%, var(--orange) 0 16%, transparent 17%),
@@ -163,7 +167,7 @@ main,
 
 .nav-links a {
   padding: 0.5rem 0.76rem;
-  border-radius: 999px;
+  border-radius: 0;
   color: var(--muted);
   font-size: 0.94rem;
 }
@@ -212,8 +216,14 @@ p {
 h1,
 h2,
 h3 {
+  font-family: var(--font-display);
   line-height: 1.06;
-  letter-spacing: -0.045em;
+  letter-spacing: var(--heading-tracking);
+}
+
+.brand,
+.button {
+  font-family: var(--font-display);
 }
 
 h1 {
@@ -231,9 +241,31 @@ h3 {
   font-size: 1.16rem;
 }
 
-.lede {
+.lede-list {
+  margin: 0;
+  padding: 0;
   color: #c8d4e6;
-  font-size: clamp(1.05rem, 2vw, 1.24rem);
+  font-size: clamp(1.02rem, 1.7vw, 1.16rem);
+  list-style: none;
+}
+
+.lede-list li {
+  position: relative;
+  padding-left: 1.15rem;
+}
+
+.lede-list li + li {
+  margin-top: 0.42rem;
+}
+
+.lede-list li::before {
+  position: absolute;
+  top: 0.68em;
+  left: 0;
+  width: 0.44rem;
+  height: 0.44rem;
+  content: "";
+  background: linear-gradient(135deg, var(--orange), var(--blue));
 }
 
 .actions {
@@ -250,7 +282,7 @@ h3 {
   min-height: 2.9rem;
   padding: 0.74rem 1.05rem;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: 0;
   font-weight: 730;
   line-height: 1.1;
 }
@@ -284,7 +316,7 @@ h3 {
   min-width: 0;
   padding: 0.9rem;
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.045);
 }
 
@@ -302,8 +334,29 @@ h3 {
   font-size: 0.92rem;
 }
 
+.lineage {
+  margin-top: 1.2rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.038);
+}
+
+.lineage h2 {
+  margin-bottom: 0.68rem;
+  color: var(--subtle);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.lineage ul {
+  font-size: 0.88rem;
+}
+
 .hero-shot,
-.gallery figure {
+.gallery figure,
+.video-grid figure {
   overflow: hidden;
   margin: 0;
   border: 1px solid rgba(210, 226, 255, 0.18);
@@ -329,7 +382,8 @@ h3 {
 }
 
 .hero-shot img,
-.gallery img {
+.gallery img,
+.video-grid video {
   width: 100%;
   background: #000;
 }
@@ -350,11 +404,35 @@ figcaption {
   margin-bottom: 2rem;
 }
 
-.section-heading p:not(.eyebrow),
-.quickstart-copy p,
-.split p,
-.provenance p {
+.section-list,
+.check-list,
+.card ul,
+.provenance-list,
+.lineage ul {
+  margin: 0;
+  padding-left: 1.15rem;
   color: var(--muted);
+  list-style: square;
+}
+
+.section-list li + li,
+.check-list li + li,
+.card li + li,
+.provenance-list li + li,
+.lineage li + li {
+  margin-top: 0.42rem;
+}
+
+.card ul {
+  font-size: 0.95rem;
+}
+
+.card li::marker,
+.section-list li::marker,
+.check-list li::marker,
+.provenance-list li::marker,
+.lineage li::marker {
+  color: var(--mint);
 }
 
 .cards {
@@ -369,7 +447,7 @@ figcaption {
   min-height: 13rem;
   padding: 1.35rem;
   border: 1px solid var(--line);
-  border-radius: 1.25rem;
+  border-radius: 0;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.028));
 }
 
@@ -378,7 +456,7 @@ figcaption {
   width: 2.4rem;
   height: 0.2rem;
   margin-bottom: 1.2rem;
-  border-radius: 999px;
+  border-radius: 0;
   content: "";
   background: linear-gradient(90deg, var(--orange), var(--blue));
   box-shadow: 0 0 20px rgba(47, 134, 255, 0.32);
@@ -388,6 +466,13 @@ figcaption {
   margin-bottom: 0;
   color: var(--muted);
   font-size: 0.95rem;
+}
+
+.video-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
 }
 
 .gallery {
@@ -400,7 +485,8 @@ figcaption {
   grid-column: 1 / -1;
 }
 
-.gallery strong {
+.gallery strong,
+.video-grid strong {
   color: var(--text);
 }
 
@@ -414,7 +500,7 @@ figcaption {
 .terminal {
   overflow: hidden;
   border: 1px solid rgba(210, 226, 255, 0.18);
-  border-radius: 1.25rem;
+  border-radius: 0;
   background: #070a0f;
   box-shadow: var(--shadow);
 }
@@ -430,7 +516,7 @@ figcaption {
 .terminal-bar span {
   width: 0.68rem;
   height: 0.68rem;
-  border-radius: 50%;
+  border-radius: 0;
   background: var(--subtle);
 }
 
@@ -474,7 +560,7 @@ figcaption {
 .feature-list li {
   padding: 0.9rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 0.9rem;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.043);
   color: var(--muted);
 }
@@ -519,6 +605,10 @@ figcaption {
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .video-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 640px) {
@@ -531,7 +621,7 @@ figcaption {
   .nav {
     flex-direction: column;
     align-items: stretch;
-    border-radius: 1.2rem;
+    border-radius: 0;
   }
 
   .brand {
@@ -550,7 +640,8 @@ figcaption {
 
   .hero-facts,
   .cards,
-  .gallery {
+  .gallery,
+  .video-grid {
     grid-template-columns: 1fr;
   }
 
