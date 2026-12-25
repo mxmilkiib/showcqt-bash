@@ -173,6 +173,7 @@ Waterfall effects (mix stereo, original palette, NumPy and Pillow):
   --transients N        emphasise new attacks in history, 0-1
   --compression N       log intensity curve, 0-1000 (0 = stock gain)
   --tilt N              visual compensation in dB/octave about 440 Hz, -6 to 6
+  --render-scale N      internal effects resolution percentage, 30-100 (default 100)
 
 Background and workflow:
   --contrast N          eq contrast for --yt-bg backdrop (default: 0.35)
@@ -249,6 +250,7 @@ persistence=1
 effects=()
 phase=0
 history=""
+render_scale=100
 depth=""
 audio_codec=""
 archive=0
@@ -262,6 +264,7 @@ background_arg=""
 output_arg=""
 overwrite=-n
 crf="" preset="" fps="" cqt_count="" fcount=""
+fcount_explicit=0
 analysis=""
 window=""
 tc=""
@@ -300,8 +303,9 @@ while true; do
         --bar)         mode="bar";           shift ;;
         --low)         mode="low";           shift ;;
         --waterfall)   mode="waterfall";     shift ;;
-        --contour|--fill|--bloom|--phosphor|--stereo-boost|--left-color|--mid-color|--right-color|--peaks|--peak-range|--peak-color|--note-release|--history|--fade|--transients|--compression|--tilt)
+        --contour|--fill|--bloom|--phosphor|--stereo-boost|--left-color|--mid-color|--right-color|--peaks|--peak-range|--peak-color|--note-release|--history|--fade|--transients|--compression|--tilt|--render-scale)
             [[ $1 != --history ]] || history=$2
+            [[ $1 != --render-scale ]] || render_scale=$2
             effects+=("$1" "$2"); shift 2 ;;
         --yt-bg)       yt_bg=1;              shift ;;
         --background)  background_arg="$2";  shift 2 ;;
@@ -332,7 +336,7 @@ while true; do
         --bar-gain)    bar_gain="$2";        shift 2 ;;
         --sono-gain)   sono_gain="$2";       shift 2 ;;
         --count)       cqt_count="$2";       shift 2 ;;
-        --fcount)      fcount="$2";          shift 2 ;;
+        --fcount)      fcount="$2"; fcount_explicit=1; shift 2 ;;
         --tc)          tc="$2";              shift 2 ;;
         --analysis)    analysis="$2";        shift 2 ;;
         --window)      window="$2";          shift 2 ;;
@@ -615,11 +619,42 @@ PY
 )
 read -r sono_h bar_cqt_h low_axis_h gop <<< "$dimensions"
 bar_axis_h=$(( 2 * bar_cqt_h - canvas_h ))
+effects_w=$canvas_w
+effects_h=$canvas_h
+effects_axis_h=$low_axis_h
+effects_sono_h=$sono_h
+effects_scale_filter=""
+effects_fcount=$fcount
 if (( ${#effects[@]} )); then
+    effects_dimensions=$(python3 - "$canvas_w" "$canvas_h" "$low_axis_h" "$sono_h" "$render_scale" <<'PY'
+import math
+import re
+import sys
+
+width, height, axis, rows = map(int, sys.argv[1:5])
+percent = sys.argv[5]
+pattern = r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
+if not re.fullmatch(pattern, percent) or not math.isfinite(float(percent)) or not 30 <= float(percent) <= 100:
+    sys.exit(f"Error: invalid --render-scale: {percent}")
+factor = float(percent) / 100
+scaled = [max(16, round(width * factor)), max(8, round(height * factor)),
+          max(2, round(axis * factor)), max(2, round(rows * factor))]
+if scaled[2] + scaled[3] >= scaled[1]:
+    sys.exit("Error: --render-scale leaves no spectrum height")
+print(*scaled)
+PY
+    ) || exit 1
+    read -r effects_w effects_h effects_axis_h effects_sono_h <<< "$effects_dimensions"
+    if (( 10#$fcount == 0 && ! fcount_explicit && effects_w < canvas_w )); then
+        # One kernel per displayed bin preserves the deliberate quality reduction.
+        effects_fcount=1
+    fi
+    [[ $effects_w == "$canvas_w" && $effects_h == "$canvas_h" ]] ||
+        effects_scale_filter="scale=${canvas_w}:${canvas_h},"
     [[ $mode == waterfall && $stereo == mix && $palette == original ]] ||
         die "Waterfall effects require --waterfall, --stereo mix and --palette original"
     waterfall=(python3 -B "$script_dir/showcqt_waterfall.py"
-        --geometry "$canvas_w" "$canvas_h" "$low_axis_h" "$sono_h"
+        --geometry "$effects_w" "$effects_h" "$effects_axis_h" "$effects_sono_h"
         --scale "$basefreq" "$endfreq" "$a4" --temperament "$temperament"
         --gamma "$bar_gain" "$sono_gain" --fps "$fps" "${effects[@]}")
     "${waterfall[@]}" --count "$cqt_count" --check
@@ -651,7 +686,9 @@ if (( dry_run )); then
         duration=$(ffprobe -protocol_whitelist file -v error -show_entries format=duration \
             -of default=nw=1:nk=1 "$input")
     fi
-    bins=$((canvas_w * (10#$fcount == 0 ? (1920 + canvas_w - 1) / canvas_w : 10#$fcount)))
+    analysis_w=$canvas_w
+    (( ! ${#effects[@]} )) || analysis_w=$effects_w
+    bins=$((analysis_w * (10#$effects_fcount == 0 ? (1920 + analysis_w - 1) / analysis_w : 10#$effects_fcount)))
     printf 'Audio: %s\nBackground: %s\n' "$input" "$background"
     printf 'Canvas: %sx%s %s fps, %s-bit %s, %s / %s\n' "$canvas_w" "$canvas_h" "$fps" "$depth" "$mode" "${video_flags[1]}" "$audio_codec"
     if (( youtube )); then
@@ -1092,20 +1129,23 @@ palette_graph=""
 runner=()
 if (( ${#effects[@]} )); then
     [[ $axis_mode == off ]] || waterfall+=(--axis-data "$axis")
-    palette_input=(-f rawvideo -pixel_format rgb24 -video_size "${canvas_w}x${canvas_h}" -framerate "$fps" -i pipe:0)
+    palette_input=(-f rawvideo -pixel_format rgb24 -video_size "${effects_w}x${effects_h}" -framerate "$fps" -i pipe:0)
     analysis_eq=$firequalizer
     firequalizer=anull
-    showcqt="anullsink; [2:v]format=gbrp"
+    showcqt="anullsink; [2:v]${effects_scale_filter}format=gbrp"
 fi
 
 # Supply just the new CQT rows to the effects renderer. The main FFmpeg
 # process still owns the clean soundtrack, background and output formats.
 prepare_effects() {
     (( ${#effects[@]} )) || return 0
-    local start=$1 length=$2 rows bins analysis_graph
+    local start=$1 length=$2 rows bins analysis_graph effective_fcount=$fcount
     rows=$(( 10#$cqt_count + 10#$cqt_count % 2 ))
-    bins="showcqt=s=${canvas_w}x${rows}:fps=$fps:bar_h=0:axis_h=0:sono_h=$rows:
-        count=$cqt_count:fcount=$fcount:basefreq=$basefreq:endfreq=$endfreq:
+    if (( 10#$fcount == 0 && ! fcount_explicit && effects_w < canvas_w )); then
+        effective_fcount=1
+    fi
+    bins="showcqt=s=${effects_w}x${rows}:fps=$fps:bar_h=0:axis_h=0:sono_h=$rows:
+        count=$cqt_count:fcount=$effective_fcount:basefreq=$basefreq:endfreq=$endfreq:
         attack=$attack:tc=$tc:tlength='$tlength':sono_g=4:sono_v=1,format=rgb24"
     analysis_graph="[0:a:0]asettb=1/sr,asetpts=N,aformat=channel_layouts=stereo,$analysis_eq,"
     if (( phase )); then

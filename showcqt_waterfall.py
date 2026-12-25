@@ -46,6 +46,7 @@ def options():
     parser.add_argument("--compression", type=bounded(0, 1000), default=0)
     parser.add_argument("--tilt", type=bounded(-6, 6), default=0)
     parser.add_argument("--peak-range", type=bounded(0, 120), default=72)
+    parser.add_argument("--render-scale", type=bounded(30, 100), default=100)
     for option in ("left-color", "mid-color", "right-color", "peak-color"):
         parser.add_argument("--" + option, type=rgb)
     parser.add_argument("--history", type=bounded(0.1, 60))
@@ -132,7 +133,12 @@ class Renderer:
         w, h, axis_h, rows = args.geometry
         self.top = h - axis_h - rows
         self.frame = np.empty((h, w, 3), dtype=np.uint8)
-        self.history = History(rows, w, float(args.fps) * args.count, args.history, args.fade)
+        history = args.history
+        if history is None:
+            # Pool rows at reduced internal resolutions so the upscaled
+            # waterfall keeps the same visual speed.
+            history = rows / (float(args.fps) * args.count) * 100 / args.render_scale
+        self.history = History(rows, w, float(args.fps) * args.count, history, args.fade)
         self.previous = np.zeros(w, dtype=np.float32)
         self.trail = None
         low, high, reference = args.scale

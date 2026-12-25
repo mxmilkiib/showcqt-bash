@@ -291,7 +291,10 @@ class RenderTests(unittest.TestCase):
         self.assertGreater(frame.getpixel((856, 524))[1], frame.getpixel((1440, 524))[1] + 60)
         self.assertGreater(frame.crop((0, 0, 220, 48)).convert("L").getextrema()[1], 150)
 
-    def test_waterfall_colours_and_peaks(self):
+    def test_waterfall_colours_peaks_and_render_scale(self):
+        plan = self.command(ENCODER, "--waterfall", "--render-scale", "50",
+                            "--dry-run", "background", "audio", "plan.mp4")
+        self.assertIn(b"960 bins", plan)
         Image.new("RGB", (320, 180)).save(self.work / "black.png")
         self.ffmpeg("-f", "lavfi", "-i",
                     "aevalsrc=0.14*sin(2*PI*220*t)+0.12*sin(2*PI*440*t)"
@@ -301,7 +304,7 @@ class RenderTests(unittest.TestCase):
                      "--trim-len", "1.2", "--waterfall", "--weighting", "flat",
                      "--compression", "75", "--left-color", "ff0000", "--mid-color", "00ff00",
                      "--right-color", "0000ff", "--peaks", "1", "--peak-color", "ff00ff",
-                     "--crf", "13", "black.png", "tones.wav", "colour.mp4")
+                     "--render-scale", "50", "--crf", "13", "black.png", "tones.wav", "colour.mp4")
         video = json.loads(self.command("ffprobe", "-v", "error", "-select_streams", "v",
                                         "-show_streams", "-of", "json", "colour.mp4"))["streams"][0]
         self.assertEqual((video["width"], video["height"]), (1920, 1080))
@@ -332,7 +335,7 @@ class RenderTests(unittest.TestCase):
         for flags in (["--waterfall", "--fade", "1.2"], ["--bar", "--phase"],
                       ["--waterfall", "--history", "0"], ["--waterfall", "--bloom", "nan"],
                       ["--waterfall", "--left-color", "red"], ["--waterfall", "--peaks", "1.1"],
-                      ["--waterfall", "--peak-range", "-1"]):
+                      ["--waterfall", "--peak-range", "-1"], ["--waterfall", "--render-scale", "20"]):
             with self.subTest(flags=flags):
                 self.command(ENCODER, *flags, "--dry-run", "https://example.invalid", fail=True)
 

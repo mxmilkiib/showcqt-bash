@@ -191,7 +191,7 @@ the phase cue and frequency readout off. For individual effects, start with
  ./showcqt-encode --profile phosphor --trim-start 70 --trim-len 12 cover.png track.flac trace.mp4
  ./showcqt-encode --profile waterfall-detail --phase --stereo-boost 1.5 cover.png track.flac stereo.mp4
  ./showcqt-encode --waterfall --contour 0.9 --fill 0.6 --reactive-notes --history 5 cover.png track.flac notes.mp4
- ./showcqt-encode --waterfall --peaks 0.8 --peak-color ff00ff cover.png track.flac peaks.mp4
+ ./showcqt-encode --waterfall --peaks 0.8 --peak-color ff00ff --render-scale 50 cover.png track.flac peaks.mp4
 ```
 
 | Flag | Effect |
@@ -217,6 +217,7 @@ the phase cue and frequency readout off. For individual effects, start with
 | `--transients 0.45` | Emphasise rapid rises relative to sustained energy in the history, 0-1. |
 | `--compression 75` | Logarithmic display intensity, 0-1000. Zero uses the usual 19x display gain. |
 | `--tilt 1.5` | Visual gain in dB/octave relative to 440 Hz, -6 to 6. Positive values lift treble relative to bass. |
+| `--render-scale 50` | Internal effects resolution as a percentage, 30-100. Output dimensions are unchanged; lower values are faster and softer. Default 100. |
 
 All effects require `--waterfall`, `--stereo mix` and `--palette original`
 (the latter two are defaults). Any effect flag selects the optional
@@ -228,9 +229,13 @@ display gain. FFmpeg's `showcqt` output is 8-bit even when converted to a
 wider pixel format, so conversion alone cannot add numerical precision.
 Allow extra CPU time. The output audio does not pass through the effects.
 
-History resampling repeats rows or pools peaks when multiple samples share
-a row. It doesn't create extra time resolution. The phase cue compares side
-and mid power per bin, not absolute phase angle. Note lights show spectral
+At `--render-scale` below 100, the spectrum, note artwork and waterfall are
+all softened by the final upscale. Automatic frequency oversampling is
+reduced to one kernel per internal bin; an explicit `--fcount` is respected.
+Reduced-scale waterfall timing is preserved by pooling rows. Independently,
+explicit `--history` resampling repeats rows or pools peaks when multiple
+samples share a row. It doesn't create extra time resolution. The phase cue
+compares side and mid power per bin, not absolute phase angle. Note lights show spectral
 energy, including overtones, not a transcription. The pitch estimate scores
 observed peaks from 27 to 1800 Hz with harmonic support. It can jump between
 notes in a mix or miss a fundamental that isn't itself audible.
