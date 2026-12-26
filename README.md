@@ -1,10 +1,10 @@
 # showcqt-bash
 
-Render a music visualisation over a still image or moving video. `showcqt-encode`
-uses FFmpeg's constant-Q transform to place notes on a logarithmic frequency
-axis. Choose a centred waterfall (`--waterfall`), a shallow sonogram
-(`--low`, the CLI default), or mirrored bars (`--bar`). The visual equaliser
-does not process the audio sent to the encoder.
+Render a music visualisation over a still image, moving video or black
+background. `showcqt-encode` uses FFmpeg's constant-Q transform to place notes
+on a logarithmic frequency axis. Choose a centred waterfall (`--waterfall`),
+a shallow sonogram (`--low`, the CLI default), or mirrored bars (`--bar`).
+The visual equaliser does not process the audio sent to the encoder.
 The default output is H.264 video with stereo AAC. FLAC audio and lossless
 FFV1 video are optional. See the [project page](https://mxmilkiib.github.io/showcqt-bash/)
 for a visual overview.
@@ -100,10 +100,14 @@ This licence does not apply to the encoder.
 | `URL [output]` | Download audio and video, select the most saturated of five sampled frames. |
 | `--yt-bg URL [output]` | Use moving video from the same URL. Trimming seeks both streams together. |
 | `--background URL audio.wav [output]` | Use a separate online background. Add `--yt-bg` for motion. |
+| `--no-bg audio.wav [output]` | Use audio-only local input over generated black. |
+| `--no-bg URL [output]` | Download audio only and render over generated black. |
 
 A leading URL never changes meaning based on whether the following file exists.
 For an independent background, trimming seeks only the track. `--yt-bg`
 reduces contrast and holds the final video frame if the track lasts longer.
+`--no-bg` conflicts with `--background` and `--yt-bg`; background blur,
+brightness, contrast, vignette and frame-selection settings have no effect.
 `--frame-time` is a fallback for failed frame scoring, not a forced selection.
 
 Downloads live under `${XDG_CACHE_HOME:-$HOME/.cache}/showcqt-encode/`.
@@ -125,7 +129,8 @@ video and a 30-second draft. For offline tests use `test_render.py` instead.
 - `--tc` trades time resolution for frequency resolution. `--count` sets
   transforms per frame. `--fcount 0` lets FFmpeg choose horizontal sampling.
   `--basefreq` and `--endfreq` set the range in Hz.
-- Try `--blur-bg 6 --bg-opacity 0.6` behind busy footage.
+- Use `--no-bg` for maximum spectral contrast. Otherwise try
+  `--blur-bg 6 --bg-opacity 0.6` behind busy footage.
 
 ### Analysis and pitch
 
