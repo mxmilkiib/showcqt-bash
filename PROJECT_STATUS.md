@@ -51,6 +51,10 @@ The [output guard](showcqt-encode#L507-L512) refuses existing renders unless
   the clip duration and handles FFmpeg's carriage returns.
 - Made title lookup metadata-only, disabled playlist expansion and stopped
   failed yt-dlp calls before they could populate the cache.
+- Disabled FFmpeg's interactive stdin control in the [main render](showcqt-encode#L1379-L1380),
+  matching the auxiliary encodes; pasted text can no longer be interpreted as
+  filter commands. The generated command is checked in the
+  [argument test](test_render.py#L120-L127).
 
 **Verified on Linux with FFmpeg n9.1 and GNU awk 5.4.2:**
 
