@@ -4,11 +4,13 @@
 # Usage:
 #   showcqt-encode [--bar|--low|--waterfall] [flags] URL [output]
 #   showcqt-encode [--bar|--low|--waterfall] [flags] background input [output]
+#   showcqt-encode [--bar|--low|--waterfall] [flags] --no-bg input [output]
 #
 # When a single URL is given, yt-dlp fetches the best audio and extracts a
 # still frame from the video to use as the background automatically.
 # A local background takes a second audio argument. Use --background to
 # explicitly pair a background URL with a separate audio file or URL.
+# --no-bg uses black instead and treats one positional input as the audio.
 #
 # Modes:
 #   --bar       Bar-only display: bar reflected beneath, composited over bg.
@@ -18,6 +20,7 @@
 # Flags:
 #   --yt-bg             Instead of a still frame, use the full video (contrast-
 #                       reduced) as a live background. Local video is supported.
+#   --no-bg             Use a black background; one positional input is audio.
 #   --frame-time N      Seconds into the video to extract the still frame
 #                       (default: 30).
 #   --res hd|qhd|uhd|square Output resolution preset (default: hd).
@@ -71,6 +74,7 @@ Usage:
   showcqt-encode [--bar|--low|--waterfall] [flags] URL [output]
   showcqt-encode [--bar|--low|--waterfall] [flags] background input [output]
   showcqt-encode [flags] --background PATH_OR_URL input [output]
+  showcqt-encode [flags] --no-bg input [output]
   showcqt-encode --batch jobs.tsv [flags]
 
 Workflows:
@@ -91,7 +95,8 @@ Modes (default: --low):
 Input:
   A single URL uses yt-dlp for both audio and background (colour-matched
   still frame). With a local background image/video, supply audio as a
-  file or URL. A leading URL always means URL [output].
+  file or URL. A leading URL always means URL [output]. --no-bg instead
+  treats one positional input as the audio.
   --background PATH_OR_URL  separate background (URL selects a still unless --yt-bg)
   -o, --output PATH        output instead of the final positional argument
   --overwrite              allow replacing an existing output (default: refuse)
@@ -181,6 +186,7 @@ Background and workflow:
   --bg-opacity N        background brightness multiplier 0-1 (default: 1.0)
   --vignette            radial vignette on background
   --yt-bg               use full video as live background (contrast-reduced)
+  --no-bg               use black and skip background video download/extraction
   --frame-time N        still frame seek time fallback in seconds (default: 30)
   --trim                encode 45s preview from 1/3 into the track
   --trim-start N        override trim seek point in seconds (implies --trim)
@@ -231,6 +237,7 @@ fi
 
 mode="low"
 yt_bg=0
+no_bg=0
 res="hd"
 vertical=0
 bg_contrast="0.35"
@@ -292,7 +299,7 @@ while true; do
         --reactive-notes|--octaves|--phase|--fundamental)
             [[ $1 != --phase ]] || phase=1
             effects+=("$1"); shift; continue ;;
-        --bar|--low|--waterfall|--yt-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--youtube|--) ;;
+        --bar|--low|--waterfall|--yt-bg|--no-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--youtube|--) ;;
         --*|-o)
             if [[ -z "${2:-}" || "$2" == --* ]]; then
                 echo "Error: missing value or unknown option: $1" >&2
@@ -308,6 +315,7 @@ while true; do
             [[ $1 != --render-scale ]] || render_scale=$2
             effects+=("$1" "$2"); shift 2 ;;
         --yt-bg)       yt_bg=1;              shift ;;
+        --no-bg)       no_bg=1;              shift ;;
         --background)  background_arg="$2";  shift 2 ;;
         -o|--output)   output_arg="$2";      shift 2 ;;
         --overwrite)   overwrite=-y;         shift ;;
@@ -448,15 +456,21 @@ basefreq=${basefreq:-20.01523126408007475}
 endfreq=${endfreq:-20495.59681441799654}
 
 url_mode=0
-if [[ -n $background_arg ]]; then
-    background=$background_arg
-elif is_url "${1:-}"; then
-    url_mode=1
-    background=$1
+if (( no_bg )); then
+    [[ -z $background_arg ]] || die "--no-bg cannot be used with --background"
+    (( ! yt_bg )) || die "--no-bg cannot be used with --yt-bg"
+    background=""
 else
-    (( $# >= 2 )) || die "Expected URL or background and audio. See --help."
-    background=$1
-    shift
+    if [[ -n $background_arg ]]; then
+        background=$background_arg
+    elif is_url "${1:-}"; then
+        url_mode=1
+        background=$1
+    else
+        (( $# >= 2 )) || die "Expected URL or background and audio. See --help."
+        background=$1
+        shift
+    fi
 fi
 (( $# == 1 || $# == 2 )) || die "Expected input and optional output. See --help."
 input=$1
@@ -689,7 +703,11 @@ if (( dry_run )); then
     analysis_w=$canvas_w
     (( ! ${#effects[@]} )) || analysis_w=$effects_w
     bins=$((analysis_w * (10#$effects_fcount == 0 ? (1920 + analysis_w - 1) / analysis_w : 10#$effects_fcount)))
-    printf 'Audio: %s\nBackground: %s\n' "$input" "$background"
+    if (( no_bg )); then
+        printf 'Audio: %s\nBackground: none (black)\n' "$input"
+    else
+        printf 'Audio: %s\nBackground: %s\n' "$input" "$background"
+    fi
     printf 'Canvas: %sx%s %s fps, %s-bit %s, %s / %s\n' "$canvas_w" "$canvas_h" "$fps" "$depth" "$mode" "${video_flags[1]}" "$audio_codec"
     if (( youtube )); then
         printf 'YouTube: High H.264/AAC-LC MP4, %s-frame GOP, at most two consecutive B-frames\n' "$gop"
@@ -859,7 +877,7 @@ check_output "$output"
 if is_url "$input"; then
     input="$(_fetch_media audio "$input")"
 fi
-if is_url "$background"; then
+if (( ! no_bg )) && is_url "$background"; then
     background="$(_fetch_media video "$background")"
     if (( ! yt_bg )); then
         _best_frame "$background" "$tmpdir/background.png"
@@ -1022,7 +1040,11 @@ if [[ "$bg_vignette" -eq 1 ]]; then
         vignette"
 fi
 
-background_in="[0:v:0]scale=${canvas_w}:${canvas_h}${bg_extra}, format=$bg_fmt"
+if (( no_bg )); then
+    background_in="[0:v:0]format=$bg_fmt,setsar=1"
+else
+    background_in="[0:v:0]scale=${canvas_w}:${canvas_h}${bg_extra}, format=$bg_fmt"
+fi
 
 # ---------------------------------------------------------------------------
 # AUDIO INPUT CHAIN
@@ -1286,6 +1308,12 @@ if [[ "$trim" -eq 1 ]]; then
     echo "Trim: ${trim_len}s from ${trim_start}s" >&2
 fi
 
+if (( no_bg )); then
+    background_input=(-f lavfi -i "color=black:s=${canvas_w}x${canvas_h}:r=${fps}")
+else
+    background_input=("${loop_flag[@]}" -i "$background")
+fi
+
 # Give every analyser the same history. In waterfall mode the slowest
 # preset writes one row per frame, so allow a full panel of pre-roll.
 if [[ -n $sheet_time ]]; then
@@ -1299,12 +1327,19 @@ if [[ -n $sheet_time ]]; then
     }')"
     [[ -n $offset ]] || die "Sheet timestamp exceeds track duration"
     bg_seek=()
-    bg_length=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$background")
-    if [[ $bg_length != N/A && -n $bg_length ]]; then
-        # Short live video holds its last frame; other videos loop.
-        bg_seek=(-ss "$(awk -v s="$seek" -v d="$bg_length" -v live="$yt_bg" 'BEGIN {
-            printf "%.6f", (d<=0 ? 0 : !live ? s%d : s<d ? s : d>1 ? d-1 : 0)
-        }')")
+    if (( ! no_bg )); then
+        bg_length=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$background")
+        if [[ $bg_length != N/A && -n $bg_length ]]; then
+            # Short live video holds its last frame; other videos loop.
+            bg_seek=(-ss "$(awk -v s="$seek" -v d="$bg_length" -v live="$yt_bg" 'BEGIN {
+                printf "%.6f", (d<=0 ? 0 : !live ? s%d : s<d ? s : d>1 ? d-1 : 0)
+            }')")
+        fi
+    fi
+    if (( no_bg )); then
+        sheet_background_input=("${background_input[@]}")
+    else
+        sheet_background_input=("${loop_flag[@]}" "${bg_seek[@]}" -i "$background")
     fi
     for name in fast classic bass; do
         analysis_defaults "$name"
@@ -1314,7 +1349,7 @@ if [[ -n $sheet_time ]]; then
         graph=${graph_template//@cqt@/"$params"}
         prepare_effects "$seek" ""
         "${runner[@]}" ffmpeg -v error -nostdin -abort_on empty_output_stream \
-            "${loop_flag[@]}" "${bg_seek[@]}" -i "$background" -ss "$seek" -i "$input" \
+            "${sheet_background_input[@]}" -ss "$seek" -i "$input" \
             "${palette_input[@]}" -filter_complex "$graph; [ao]anullsink" \
             -map '[vo]' -ss "$offset" -frames:v 1 -threads 1 -update 1 "$tmpdir/$name.png"
     done
@@ -1328,8 +1363,7 @@ showcqt=${showcqt//@cqt@/"$params"}
 # Build the full ffmpeg argument list so --print-cmd can display it cleanly.
 # Trim flags are placed before the audio -i so ffmpeg seeks efficiently.
 inputs=(
-    "${loop_flag[@]}"
-    -i "$background"
+    "${background_input[@]}"
     "${trim_flags[@]}"
     -i "$input"
     "${palette_input[@]}"

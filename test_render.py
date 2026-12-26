@@ -130,6 +130,30 @@ class RenderTests(unittest.TestCase):
                      "background.mp4", "mono track.wav", "out.mp4")
         self.check_render("out.mp4", (1080, 1080), 24, 0.8)
 
+    def test_no_bg_black_audio_only(self):
+        self.ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=0.8",
+                    "mono track.wav")
+        printed = self.command(ENCODER, "--quality", "preview", "--print-cmd",
+                               "--no-bg", "mono track.wav", "planned.mp4")
+        self.assertIn(b"color=black:s=1920x1080:r=24", printed)
+        for flags in (["--yt-bg"], ["--background", "ignored.png"]):
+            with self.subTest(flags=flags):
+                self.command(ENCODER, "--no-bg", *flags, "--dry-run",
+                             "mono track.wav", "bad.mp4", fail=True)
+        plan = self.command(ENCODER, "--no-bg", "--dry-run",
+                            "mono track.wav", "planned.mp4")
+        self.assertIn(b"Background: none (black)", plan)
+        self.command(ENCODER, "--quality", "preview", "--trim-start", "0",
+                     "--trim-len", "0.4", "--no-bg", "mono track.wav", "black-bg.mp4")
+        self.check_render("black-bg.mp4", (1920, 1080), 24, 0.4)
+        video = json.loads(self.command("ffprobe", "-v", "error", "-select_streams", "v",
+                                        "-show_streams", "-of", "json", "black-bg.mp4"))["streams"][0]
+        self.assertEqual(video["sample_aspect_ratio"], "1:1")
+        raw = self.ffmpeg("-ss", "0.25", "-i", "black-bg.mp4", "-frames:v", "1",
+                          "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+        frame = Image.frombytes("RGB", (1920, 1080), raw)
+        self.assertLess(max(frame.getpixel((8, 8))), 8)
+
     def test_archive_stereo_and_black_level(self):
         self.ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180",
                     "-frames:v", "1", "-threads", "1", "black.png")
@@ -165,6 +189,9 @@ class RenderTests(unittest.TestCase):
         self.sources()
         self.command(ENCODER, "--profile", "garage", "--sheet", "0.4",
                      "background.mp4", "mono track.wav", "compare.png")
+        self.command(ENCODER, "--profile", "garage", "--sheet", "0.4", "--no-bg",
+                     "mono track.wav", "black-compare.png")
+        self.assertGreater((self.work / "black-compare.png").stat().st_size, 0)
         with Image.open(self.work / "compare.png") as image:
             # Ignore the captions: the actual spectral images should differ.
             panels = [image.crop((x, 52, x+800, 502)).tobytes() for x in (12, 824, 1636)]
@@ -350,9 +377,13 @@ class RenderTests(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             url = f"http://127.0.0.1:{server.server_port}/background.mp4"
             try:
+                black = self.command(ENCODER, "--print-cmd", "--no-bg", url, "black-url.mp4")
+                self.assertIn(b"color=black", black)
+                cache = self.work / "showcqt-encode"
+                self.assertTrue(list(cache.glob("*/audio.*")))
+                self.assertFalse(list(cache.glob("*/video.*")))
                 self.command(ENCODER, "--quality", "preview", url, "still.mp4")
                 self.check_render("still.mp4", (1920, 1080), 24, 0.32, tone=880)
-                cache = self.work / "showcqt-encode"
                 audio, = cache.glob("*/audio.*")
                 audio.rename(audio.with_suffix(".part"))
                 self.command(ENCODER, "--print-cmd", "--yt-bg", url, "fresh.mp4")
