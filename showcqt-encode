@@ -1052,7 +1052,10 @@ if [[ "$yt_bg" -eq 1 ]]; then
         eq                  =
             contrast        = ${bg_contrast}:
             brightness      = ${bg_brightness}:
-            saturation      = ${bg_saturation}"
+            saturation      = ${bg_saturation},
+        tpad                =
+            stop_mode       = clone:
+            stop            = -1"
 fi
 if awk "BEGIN{exit !($bg_blur > 0)}"; then
     bg_extra+=",
@@ -1265,7 +1268,7 @@ merge_alpha="
 if [[ $depth == 10 ]] || (( ${#effects[@]} )); then
     # Screen preserves black at 10 bits and doesn't attenuate phase colours
     # with the legacy green-channel alpha approximation.
-    composite="format=$bg_fmt [spectrum]; [spectrum][overlay_image]blend=all_mode=screen"
+    composite="format=$bg_fmt [spectrum]; [spectrum][overlay_image]blend=all_mode=screen:shortest=1"
 else
     composite="
         split [overlay_base],
@@ -1273,12 +1276,14 @@ else
 
         [overlay_base][overlay_image]
         overlay                 =
-            format              = gbrp [overlay_middle];
+            format              = gbrp:
+            shortest            = 1 [overlay_middle];
 
         [overlay_middle][overlay_top]
         overlay                 =
             format              = gbrp:
-            alpha               = premultiplied"
+            alpha               = premultiplied:
+            shortest            = 1"
 fi
 
 # Bar mode inserts the stack step before compositing; low mode omits it.
@@ -1303,8 +1308,8 @@ graph_template="
 # Video: x264 with --crf / --preset or lossless FFV1 for archiving.
 # -movflags faststart moves the moov atom to the front for web streaming.
 # -stream_loop -1 loops a static background image for the full audio duration.
-# For a video background (--yt-bg), overlay holds its final frame if the
-# video ends first. The audio determines the duration.
+# For a video background (--yt-bg), the background graph clones its final
+# frame if the video ends first. The audio determines the duration.
 
 if [[ "$yt_bg" -eq 0 ]]; then
     loop_flag=(-stream_loop -1)
