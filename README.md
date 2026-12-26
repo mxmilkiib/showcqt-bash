@@ -129,14 +129,16 @@ URL and a 30-second draft. For offline tests use `test_render.py` instead.
 - Use `--quality good` for the default 1080p60 render. `--quality high` and
   `best` spend more CPU on analysis and compression. Individual options
   override presets regardless of order. `--fps` also accepts `30000/1001`.
+  Very low frame rates are analysed at a safe multiple before downsampling,
+  avoiding an older `showcqt` indexing failure at the cost of extra CPU.
 - `--res hd|qhd|uhd|square` selects 1920x1080, 2560x1440, 3840x2160 or
   1080x1080. `--vertical` swaps dimensions. `--sono-h` takes an even pixel
   height.
 - `--tc` trades time resolution for frequency resolution. `--count` sets
   transforms per frame. `--fcount 0` lets FFmpeg choose horizontal sampling.
   `--basefreq` and `--endfreq` set the range in Hz.
-- Use `--no-bg` for maximum spectral contrast. Otherwise try
-  `--blur-bg 6 --bg-opacity 0.6` behind busy footage.
+- Generated black gives maximum spectral contrast by default. With `--bg`,
+  try `--blur-bg 6 --bg-opacity 0.6` behind busy footage.
 
 ### Analysis and pitch
 

@@ -658,10 +658,25 @@ number("trim-start", start or "0", 0)
 number("sheet", sheet or "0", 0)
 if not number("trim-len", length, 0):
     sys.exit("Error: --trim-len must be positive")
-print(panel, even(height * 564 / 1080), axis, gop)
+transform_count = int(count)
+time_step = Fraction(tc)
+attack_time = Fraction(attack)
+if attack_time:
+    half_tc = Fraction(tc) / 2
+    time_step = half_tc + min(half_tc, attack_time)
+minimum_rate = 1 / (transform_count * time_step)
+rate_multiple = max(1, math.ceil(minimum_rate / rate))
+analysis_rate = rate * rate_multiple
+analysis = (str(analysis_rate.numerator) if analysis_rate.denominator == 1
+            else f"{analysis_rate.numerator}/{analysis_rate.denominator}")
+print(panel, even(height * 564 / 1080), axis, gop, analysis,
+      int(analysis_rate != rate))
 PY
 )
-read -r sono_h bar_cqt_h low_axis_h gop <<< "$dimensions"
+read -r sono_h bar_cqt_h low_axis_h gop analysis_fps compensate_cqt_rate <<< "$dimensions"
+cqt_rate_filter=""
+(( ! compensate_cqt_rate )) || cqt_rate_filter=",fps=$fps"
+main_cqt_rate_filter=$cqt_rate_filter
 bar_axis_h=$(( 2 * bar_cqt_h - canvas_h ))
 effects_w=$canvas_w
 effects_h=$canvas_h
@@ -697,6 +712,7 @@ PY
         effects_scale_filter="scale=${canvas_w}:${canvas_h},"
     [[ $mode == waterfall && $stereo == mix && $palette == original ]] ||
         die "Waterfall effects require --waterfall, --stereo mix and --palette original"
+    main_cqt_rate_filter=""
     waterfall=(python3 -B "$script_dir/showcqt_waterfall.py"
         --geometry "$effects_w" "$effects_h" "$effects_axis_h" "$effects_sono_h"
         --scale "$basefreq" "$endfreq" "$a4" --temperament "$temperament"
@@ -1119,7 +1135,7 @@ fi
 _showcqt_params() {
     local sz="$1" axh="$2"
     echo "showcqt         =
-            fps         = ${fps}:
+            fps         = ${analysis_fps}:
             size        = ${sz}:
             count       = ${cqt_count}:
             fcount      = ${fcount}:
@@ -1199,9 +1215,9 @@ prepare_effects() {
     if (( 10#$fcount == 0 && ! fcount_explicit && effects_w < canvas_w )); then
         effective_fcount=1
     fi
-    bins="showcqt=s=${effects_w}x${rows}:fps=$fps:bar_h=0:axis_h=0:sono_h=$rows:
+    bins="showcqt=s=${effects_w}x${rows}:fps=$analysis_fps:bar_h=0:axis_h=0:sono_h=$rows:
         count=$cqt_count:fcount=$effective_fcount:basefreq=$basefreq:endfreq=$endfreq:
-        attack=$attack:tc=$tc:tlength='$tlength':sono_g=4:sono_v=1,format=rgb24"
+        attack=$attack:tc=$tc:tlength='$tlength':sono_g=4:sono_v=1,format=rgb24$cqt_rate_filter"
     analysis_graph="[0:a:0]asettb=1/sr,asetpts=N,aformat=channel_layouts=stereo,$analysis_eq,"
     if (( phase )); then
         analysis_graph+="asplit[lr][ms]; [lr]$bins[stereo];
@@ -1292,7 +1308,7 @@ graph_template="
         $background_in [overlay_image];
         $audio_in,
         $firequalizer,
-        $showcqt,
+        $showcqt$main_cqt_rate_filter,
         $stack
         $composite,
         scale                   =
