@@ -104,7 +104,8 @@ Input and background:
                         contrast reduction and hold the final frame rather than looping
   --no-bg               use generated black, cancelling an earlier --bg
   -o, --output PATH     output instead of the final positional argument
-  --overwrite           allow replacing an existing output (default: refuse)
+  --no-auto-rename      disable name-1.ext numbering for existing outputs
+  --overwrite           replace an existing output without renaming it
 
   A URL background selects the most saturated of five sampled frames unless
   --yt-bg is set. A local video loops by default; --yt-bg holds its final
@@ -237,7 +238,7 @@ if [[ ${1:-} == --profile ]]; then
         [[ -z $opt || $opt == \#* ]] && continue
         [[ $opt == --* && -z $extra ]] || die "Expected one option per line in $profile"
         case "$opt" in
-            --overwrite|--test|--background|--output|--batch|--profile|--preview|--sheet|--estimate|--benchmark|--dry-run|--print-cmd|--help|--)
+            --overwrite|--no-auto-rename|--test|--background|--output|--batch|--profile|--preview|--sheet|--estimate|--benchmark|--dry-run|--print-cmd|--help|--)
                 die "Not a render setting: $opt" ;;
         esac
         profile_args+=("$opt")
@@ -282,6 +283,7 @@ test_mode=0
 background_arg=""
 output_arg=""
 overwrite=-n
+auto_rename=1
 crf="" preset="" fps="" cqt_count="" fcount=""
 fcount_explicit=0
 analysis=""
@@ -320,7 +322,7 @@ while true; do
         --reactive-notes|--octaves|--phase|--fundamental)
             [[ $1 != --phase ]] || phase=1
             effects+=("$1"); shift; continue ;;
-        --bar|--low|--waterfall|--bg|--yt-bg|--no-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--youtube|--) ;;
+        --bar|--low|--waterfall|--bg|--yt-bg|--no-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--no-auto-rename|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--youtube|--) ;;
         --*|-o)
             if takes_value "$1"; then
                 [[ -n ${2:-} && $2 != --* ]] || die "missing value for $1"
@@ -340,6 +342,7 @@ while true; do
         --background)  background_arg="$2"; (( no_bg_explicit )) || no_bg=0; shift 2 ;;
         -o|--output)   output_arg="$2";      shift 2 ;;
         --overwrite)   overwrite=-y;         shift ;;
+        --no-auto-rename) auto_rename=0;     shift ;;
         --vertical)    vertical=1;           shift ;;
         --res)         res="${2:-hd}";       shift 2 ;;
         --contrast)    bg_contrast="$2";     shift 2 ;;
@@ -548,12 +551,43 @@ if [[ -n $sheet_time ]]; then
     [[ -z $output_arg || ${output_arg,,} == *.png ]] || die "Contact sheet output must end in .png"
     extension=png
 fi
-check_output() {
+output_exists() { [[ -e $1 || -L $1 ]]; }
+
+validate_output() {
     [[ $1 != -* ]] || die "Prefix output names starting with '-' with ./"
     [[ ! $1 -ef $input && ! $1 -ef $background ]] || die "Output aliases an input: $1"
-    [[ $dry_run == 1 || $estimate == 1 || $benchmark == 1 || $overwrite == -y || ! -e $1 ]] || die "Output exists: $1 (use --overwrite)"
 }
-[[ -z $output_arg ]] || check_output "$output_arg"
+
+numbered_output() {
+    local wanted=$1 prefix="" name stem suffix candidate number directory
+    if [[ $wanted == */* ]]; then
+        directory=${wanted%/*}
+        [[ -n $directory ]] || directory=/
+        prefix=$directory/
+    fi
+    name=${wanted##*/}
+    stem=${name%.*}
+    if [[ $name == *.* && -n $stem ]]; then
+        suffix=.${name##*.}
+    else
+        stem=$name
+        suffix=""
+    fi
+    for ((number = 1; ; number++)); do
+        candidate="${prefix}${stem}-${number}${suffix}"
+        if ! output_exists "$candidate"; then
+            printf '%s' "$candidate"
+            return
+        fi
+    done
+}
+
+check_output() {
+    validate_output "$1"
+    [[ $dry_run == 1 || $estimate == 1 || $benchmark == 1 || $overwrite == -y ]] && return
+    ! output_exists "$1" || die "Output exists: $1 (use --overwrite, or omit --no-auto-rename to number it)"
+}
+[[ -z $output_arg ]] || validate_output "$output_arg"
 
 deps=(ffmpeg ffprobe python3 gawk)
 (( ! preview )) || deps+=(ffplay)
@@ -773,7 +807,11 @@ if (( dry_run )); then
         if is_url "$input"; then output_arg='<title>'; else output_arg=${input##*/}; fi
         output_arg+=".showcqt${mode}.$extension"
     fi
-    printf 'Output: %s\n' "$output_arg"
+    planned_output=$output_arg
+    if (( auto_rename )) && [[ $overwrite != -y ]] && output_exists "$planned_output"; then
+        planned_output=$(numbered_output "$planned_output")
+    fi
+    printf 'Output: %s\n' "$planned_output"
     exit 0
 fi
 
@@ -918,7 +956,14 @@ if [[ -z "$output_arg" ]]; then
 else
     output="$output_arg"
 fi
-check_output "$output"
+validate_output "$output"
+if (( auto_rename )) && [[ $overwrite != -y && $estimate != 1 && $benchmark != 1 ]] && output_exists "$output"; then
+    requested_output=$output
+    output=$(numbered_output "$output")
+    echo "Output exists: $requested_output; writing $output instead" >&2
+else
+    check_output "$output"
+fi
 
 if is_url "$input"; then
     input="$(_fetch_media audio "$input")"

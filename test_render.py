@@ -123,6 +123,7 @@ class RenderTests(unittest.TestCase):
         help_text = self.command(ENCODER)
         self.assertIn(b"Usage:", help_text)
         self.assertIn(b"--bg URL [OUTPUT]", help_text)
+        self.assertIn(b"--no-auto-rename", help_text)
         for args, message in [
             (("--quality", "preview"), b"missing required audio input"),
             (("--bg",), b"missing required input: expected URL or BACKGROUND AUDIO"),
@@ -146,7 +147,20 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(before, (self.work / "background.mp4").read_bytes())
         self.command(ENCODER, "--quality", "preview", "--bg", "background.mp4",
                      "mono track.wav", "out.mp4")
-        self.command(ENCODER, "--bg", "background.mp4", "mono track.wav", "out.mp4", fail=True)
+        self.check_render("out.mp4", (1920, 1080), 24, 0.8)
+        self.command(ENCODER, "--quality", "preview", "--res", "square",
+                     "--bg", "background.mp4", "mono track.wav", "out.mp4")
+        self.check_render("out.mp4", (1920, 1080), 24, 0.8)
+        self.check_render("out-1.mp4", (1080, 1080), 24, 0.8)
+        printed = self.command(ENCODER, "--print-cmd", "--bg", "background.mp4",
+                               "mono track.wav", "out.mp4")
+        self.assertIn(b"out-2.mp4", printed)
+        planned = self.command(ENCODER, "--dry-run", "--bg", "background.mp4",
+                               "mono track.wav", "out.mp4")
+        self.assertIn(b"Output: out-2.mp4", planned)
+        strict = self.error(ENCODER, "--no-auto-rename", "--bg", "background.mp4",
+                            "mono track.wav", "out.mp4")
+        self.assertIn(b"Output exists: out.mp4", strict)
         self.command(ENCODER, "--overwrite", "--quality", "preview", "--res", "square",
                      "--bg", "background.mp4", "mono track.wav", "out.mp4")
         self.check_render("out.mp4", (1080, 1080), 24, 0.8)

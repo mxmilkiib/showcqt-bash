@@ -27,24 +27,27 @@ turned up in the active scripts. The backlog below comes from this assessment.
 All three use Bash and FFmpeg with `showcqt`, `firequalizer`, libx264 and
 AAC. The combined script also needs FFprobe, Python 3, GNU awk and standard
 Unix utilities. URL downloads need yt-dlp. Pillow and DejaVu fonts support
-generated artwork. Optional waterfall effects use NumPy. See [CLI help](showcqt-encode#L71-L214).
+generated artwork. Optional waterfall effects use NumPy. See [CLI help](showcqt-encode#L71-L215).
 The combined low preset is not visually identical to the legacy one: at HD
 it defaults to a 180 px sonogram and one transform per frame instead of three.
 
-The [output guard](showcqt-encode#L554) refuses existing renders unless
-`--overwrite` is explicit. `--print-cmd` skips the final encode, not URL preparation.
-Running without arguments prints the help text. Missing positional and option
-arguments are named in the error rather than folded into a generic usage failure.
+The [output guard](showcqt-encode#L554-L589) numbers an existing output as
+`name-1` before its final extension during [output selection](showcqt-encode#L959-L978).
+`--no-auto-rename` restores fail-fast behaviour, while `--overwrite` replaces the
+existing file. Batch manifests keep their stricter duplicate and existing-output
+checks. `--print-cmd` skips the final encode, not URL preparation. Running without
+arguments prints the help text. Missing positional and option arguments are named
+in the error rather than folded into a generic usage failure.
 
-Generated black is the default background. [Positional parsing](showcqt-encode#L479-L510)
+Generated black is the default background. [Positional parsing](showcqt-encode#L482-L513)
 treats one local or remote positional input as the audio. `--bg` restores the
 positional `BACKGROUND AUDIO [OUTPUT]` form, `--background` supplies an explicit
 background without `--bg`, and `--yt-bg` selects moving video. `--no-bg` cancels
 an earlier `--bg` and still rejects explicit background selection. In black mode
-the [download path](showcqt-encode#L923-L932) fetches no video and performs no
+the [download path](showcqt-encode#L968-L978) fetches no video and performs no
 frame selection. FFmpeg's colour source provides the canvas at the output rate
-through the [normal input graph](showcqt-encode#L1362-L1365), with [square
-pixels](showcqt-encode#L1092-L1095) and without a background-scaling pass.
+through the [normal input graph](showcqt-encode#L1407-L1411), with [square
+pixels](showcqt-encode#L1137-L1141) and without a background-scaling pass.
 
 ## Repairs and evidence
 
@@ -54,7 +57,7 @@ pixels](showcqt-encode#L1092-L1095) and without a background-scaling pass.
 - Removed the unavailable `afifo` filter from both legacy graphs. All three
   scripts now select video from input 0 and audio from input 1, even when the
   background has its own soundtrack.
-- Fixed the [stereo graph](showcqt-encode#L1168-L1197): each channel now feeds
+- Fixed the [stereo graph](showcqt-encode#L1211-L1241): each channel now feeds
   its own stereo pair instead of asking `amerge` for an unconnected input.
   Derived the mirror crop from the target height to avoid two extra portrait rows.
 - Made individual flags override quality presets in either order, honoured
@@ -63,25 +66,25 @@ pixels](showcqt-encode#L1092-L1095) and without a background-scaling pass.
   the clip duration and handles FFmpeg's carriage returns.
 - Made title lookup metadata-only, disabled playlist expansion and stopped
   failed yt-dlp calls before they could populate the cache.
-- Disabled FFmpeg's interactive stdin control in the [main render](showcqt-encode#L1430-L1432),
+- Disabled FFmpeg's interactive stdin control in the [main render](showcqt-encode#L1475-L1476),
   matching the auxiliary encodes; pasted text can no longer be interpreted as
   filter commands. The generated command is checked in the
-  [argument test](test_render.py#L140-L146).
+  [argument test](test_render.py#L143-L146).
 - Ubuntu 24.04's FFmpeg 6.1 did not terminate the infinite-background graph
   through output `-shortest`. Filter-level `shortest=1` in the
-  [compositing graph](showcqt-encode#L1284-L1303) now ends it at spectrum EOF.
-  Live backgrounds use [tpad frame cloning](showcqt-encode#L1066-L1075),
+  [compositing graph](showcqt-encode#L1329-L1348) now ends it at spectrum EOF.
+  Live backgrounds use [tpad frame cloning](showcqt-encode#L1111-L1119),
   preserving the documented final-frame behaviour when the backing video is
   shorter than the audio.
 - GNU awk 5.2.1 aborts if a failed regex capture is read from FFmpeg's initial
-  `time=N/A` progress record. The [progress parser](showcqt-encode#L1488-L1499)
+  `time=N/A` progress record. The [progress parser](showcqt-encode#L1526-L1556)
   now reads numeric captures only after successful matches.
 - Very low frame rates can make the `showcqt` audio step exceed its FFT buffer,
   triggering the indexing bug fixed upstream after Ubuntu's FFmpeg 6.1 build.
-  The [rate calculation](showcqt-encode#L661-L676) internally uses the lowest
-  safe multiple of the requested rate, then [downsamples the analysis frames](showcqt-encode#L1306-L1317)
+  The [rate calculation](showcqt-encode#L695-L713) internally uses the lowest
+  safe multiple of the requested rate, then [downsamples the analysis frames](showcqt-encode#L1351-L1357)
   to the requested output rate. The same compensation applies to the
-  [effects analysis input](showcqt-encode#L1218-L1220).
+  [effects analysis input](showcqt-encode#L1263-L1265).
 
 **Verified locally with FFmpeg n9.1 and GNU awk 5.4.2, and in an Ubuntu
 24.04 container with FFmpeg 6.1.1 and GNU awk 5.2.1:**
@@ -94,23 +97,23 @@ pixels](showcqt-encode#L1092-L1095) and without a background-scaling pass.
 | Missing arguments, unknown flag, bad resolution, preset overrides, simulated downloader failure | Expected errors or requested values |
 
 Those initial MP4 checks used in-memory output. Follow-up tests wrote real MP4
-files to temporary storage. [Fourteen integration tests](test_render.py#L73-L427)
+files to temporary storage. [Fourteen integration tests](test_render.py#L73-L442)
 cover decoded tone frequency, short and silent backgrounds, mono input,
-black-background input modes, spectral placement, output guards, sheets,
-offline plans, 10-bit black levels, stereo separation, decoded FLAC equality,
-waterfall colour/history behaviour, waterfall effects, configurable stereo
-colours, peak tinting, scaled effects rendering and yt-dlp requests to a local
-server. The URL test confirms that the black default caches audio but no video,
-while `--bg` uses the video artifact. The
-[YouTube test](test_render.py#L233-L295) verifies QHD and UHD dimensions,
+black-background input modes, spectral placement, output numbering and strict
+collision handling, sheets, offline plans, 10-bit black levels, stereo separation,
+decoded FLAC equality, waterfall colour/history behaviour, waterfall effects,
+configurable stereo colours, peak tinting, scaled effects rendering and yt-dlp
+requests to a local server. The URL test confirms that the black default caches
+audio but no video, while `--bg` uses the video artifact. The
+[YouTube test](test_render.py#L247-L300) verifies QHD and UHD dimensions,
 High-profile H.264, 8-bit 4:2:0, 48 kHz AAC-LC, half-second keyframes, at most
 two consecutive B-frames, faststart ordering, version-1 CTS offsets, preserved
 timing edit lists and immediate decoded audio onset; invalid YouTube
 combinations are rejected. The [CI workflow](.github/workflows/render.yml)
 targets Ubuntu 24.04. The first hosted run of the pre-compatibility tree was
-cancelled after the render tests hung; the current suite passes in a matching
-local container and still needs a fresh hosted run. The tests do not need
-external downloads.
+cancelled after the render tests hung; the compatibility tree then passed
+[hosted Render checks](https://github.com/mxmilkiib/showcqt-bash/actions/runs/51994825123)
+in addition to the matching local container. The tests do not need external downloads.
 
 Additional local checks:
 
@@ -132,11 +135,11 @@ Additional local checks:
 | Priority | Work | Done when |
 | --- | --- | --- |
 | P0 - complete | Version combined encoder and legacy fixes. | [Ignore rules](.gitignore) exclude local snapshots, video-ID downloads and default renders. |
-| P1 - complete | Disambiguate [URL arguments](showcqt-encode#L479-L510) and protect outputs. | Explicit `--background`, `-o` and `--overwrite`; tests reject aliases and accidental replacement. |
-| P1 - local pass | Run automated checks on another FFmpeg version. | The Ubuntu 24.04/FFmpeg 6.1 container passes all 14 tests; a fresh hosted CI run remains pending. |
+| P1 - complete | Disambiguate [URL arguments](showcqt-encode#L483-L513) and protect outputs. | Explicit `--background`, `-o`, automatic numbering, `--no-auto-rename` and `--overwrite`; [tests](test_render.py#L120-L166) reject aliases, strict collisions and accidental replacement. |
+| P1 - complete | Run automated checks on another FFmpeg version. | The Ubuntu 24.04/FFmpeg 6.1 container and hosted CI pass all 14 tests. |
 | P1 - external | Obtain permission covering the original code and embedded PNGs. | [Provenance](README.md#provenance) recorded. No upstream licence found. No contact or licence grant assumed. |
-| P2 - complete | Exercise short videos, missing streams, fresh downloads, interrupted cache entries and bypass. | [Cache publication](showcqt-encode#L781-L844) uses same-filesystem renames and stream checks. No unrelated fallback video. |
-| P2 - complete | Check UHD, long tracks, unequal lengths, mono, custom ranges and invalid dimensions. | Validate before download. Use exact FFmpeg defaults and [generate calibrated axes](showcqt-encode#L1124-L1134) for custom ranges. |
+| P2 - complete | Exercise short videos, missing streams, fresh downloads, interrupted cache entries and bypass. | [Cache publication](showcqt-encode#L835-L880) uses same-filesystem renames and stream checks. No unrelated fallback video. |
+| P2 - complete | Check UHD, long tracks, unequal lengths, mono, custom ranges and invalid dimensions. | Validate before download. Use exact FFmpeg defaults and [generate calibrated axes](showcqt-encode#L1167-L1179) for custom ranges. |
 | P3 - complete | Keep legacy commands standalone. Replace deprecated `mergeplanes` mapping and consolidate the primary graph. | Short reference checksums match. |
 
 ## Precision experiments
@@ -181,8 +184,8 @@ brightness and repeat over multiple starting phases and sample rates.
 The [axis generator](showcqt_art.py#L23-L64) draws logarithmic ticks and
 prioritises A and C labels. The standard auto scale retains the original PNGs.
 The [peak-position test](test_render.py#L97-L118) measures placement without
-relying on the label pixels. [Network-free plans](showcqt-encode#L743-L778)
-and [contact sheets](showcqt-encode#L1370-L1408) implement the preview work.
+relying on the label pixels. [Network-free plans](showcqt-encode#L777-L816)
+and [contact sheets](showcqt-encode#L1415-L1453) implement the preview work.
 
 ## Real track and performance
 
@@ -268,11 +271,11 @@ No hardware acceleration claim follows from these CPU timings.
 ## Duplication relevant to maintenance
 
 - The embedded PNG payloads are identical per mode: [legacy bar](showcqtbar-encode#L15-L57)
-  and [combined bar/waterfall](showcqt-encode#L947-L988), [legacy low](showcqtlow-encode#L15-L55)
-  and [combined low](showcqt-encode#L992-L1031). The two images differ.
+  and [combined bar/waterfall](showcqt-encode#L990-L1034), [legacy low](showcqtlow-encode#L15-L55)
+  and [combined low](showcqt-encode#L1036-L1078). The two images differ.
 - The equaliser blocks are identical in [bar](showcqtbar-encode#L59-L66),
-  [low](showcqtlow-encode#L57-L64) and [combined](showcqt-encode#L1044-L1052).
-- All three modes use [one combined graph](showcqt-encode#L1281-L1317)
+  [low](showcqtlow-encode#L57-L64) and [combined](showcqt-encode#L1089-L1097).
+- All three modes use [one combined graph](showcqt-encode#L1319-L1362)
   with an optional mirror stack. Only the stack differs between the
   legacy [bar](showcqtbar-encode#L120-L141)
   and [low](showcqtlow-encode#L105-L125) graph assembly, not their CQT settings.

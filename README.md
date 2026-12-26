@@ -56,9 +56,11 @@ python3-pil python3-numpy fonts-dejavu-core yt-dlp`.
 
 Put flags before positional arguments. Without an output path the script uses
 the audio basename or sanitised URL title plus `.showcqtlow.mp4`,
-`.showcqtwaterfall.mp4` or `.showcqtbar.mp4`. Existing outputs require
-`--overwrite`. Use `-o` instead of a final path, not both. Use `./` for names
-starting with a dash.
+`.showcqtwaterfall.mp4` or `.showcqtbar.mp4`. Existing outputs are numbered
+`name-1.mp4`, `name-2.mp4` and so on rather than overwritten. Use
+`--no-auto-rename` to fail on an existing output or `--overwrite` to replace
+it. Use `-o` instead of a final path, not both. Use `./` for names starting
+with a dash.
 
 ## UK speed garage example
 
@@ -344,7 +346,8 @@ profile's corresponding options.
 background, audio and output separated by tabs, with no header. Paths are
 relative to the current working directory. Blank lines and rows starting
 with `#` are ignored. Jobs run sequentially and stop on failure. Batch mode
-rejects duplicate destinations and overwriting. Plan with `--dry-run` first.
+keeps stricter fail-fast output checking, rejecting duplicate or existing
+destinations rather than numbering them. Plan with `--dry-run` first.
 
 ```bash
  ./showcqt-encode --batch jobs.tsv --profile garage --dry-run
