@@ -119,6 +119,9 @@ class RenderTests(unittest.TestCase):
                      "background.mp4", fail=True)
         self.command(ENCODER, "--print-cmd", "https://example.invalid/input",
                      "background.mp4", fail=True)
+        printed = self.command(ENCODER, "--print-cmd", "background.mp4",
+                               "mono track.wav", "planned.mp4")
+        self.assertIn(b"ffmpeg -nostdin ", printed)
         self.assertEqual(before, (self.work / "background.mp4").read_bytes())
         self.command(ENCODER, "--quality", "preview", "background.mp4",
                      "mono track.wav", "out.mp4")

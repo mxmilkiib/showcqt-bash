@@ -1342,7 +1342,7 @@ encoding=(
     -color_primaries bt709 -color_trc bt709
 )
 prepare_effects "$trim_start" "${trim_start:+$trim_len}"
-ffmpeg_cmd=("${runner[@]}" ffmpeg "$overwrite" -abort_on empty_output_stream "${inputs[@]}"
+ffmpeg_cmd=("${runner[@]}" ffmpeg -nostdin "$overwrite" -abort_on empty_output_stream "${inputs[@]}"
     -filter_complex "$filter_complex" "${encoding[@]}" "$output")
 
 if (( estimate || preview || benchmark )); then
