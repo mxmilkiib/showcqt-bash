@@ -1,9 +1,10 @@
 # showcqt-bash
 
-Render a music visualisation over a still image, moving video or black
-background. `showcqt-encode` uses FFmpeg's constant-Q transform to place notes
-on a logarithmic frequency axis. Choose a centred waterfall (`--waterfall`),
-a shallow sonogram (`--low`, the CLI default), or mirrored bars (`--bar`).
+Render a music visualisation over generated black, a still image or moving
+video. Black is the default. `showcqt-encode` uses FFmpeg's constant-Q
+transform to place notes on a logarithmic frequency axis. Choose a centred
+waterfall (`--waterfall`), a shallow sonogram (`--low`, the CLI default),
+or mirrored bars (`--bar`).
 The visual equaliser does not process the audio sent to the encoder.
 The default output is H.264 video with stereo AAC. FLAC audio and lossless
 FFV1 video are optional. See the [project page](https://mxmilkiib.github.io/showcqt-bash/)
@@ -46,10 +47,11 @@ python3-pil python3-numpy fonts-dejavu-core yt-dlp`.
 
 ```bash
  ./showcqt-encode --help
- ./showcqt-encode --profile waterfall cover.png track.flac waterfall.mp4
- ./showcqt-encode --profile waterfall --res qhd --youtube --quality high cover.png track.flac youtube-1440p.mp4
- ./showcqt-encode --quality preview --trim-len 8 cover.png "my track.flac" preview.mp4
- ./showcqt-encode --bar --quality high --vertical cover.png "my track.flac" portrait.mp4
+ ./showcqt-encode track.flac black.mp4
+ ./showcqt-encode --profile waterfall --bg cover.png track.flac waterfall.mp4
+ ./showcqt-encode --profile waterfall --res qhd --youtube --quality high --bg cover.png track.flac youtube-1440p.mp4
+ ./showcqt-encode --quality preview --trim-len 8 --bg cover.png "my track.flac" preview.mp4
+ ./showcqt-encode --bar --quality high --vertical --bg cover.png "my track.flac" portrait.mp4
 ```
 
 Put flags before positional arguments. Without an output path the script uses
@@ -95,26 +97,30 @@ This licence does not apply to the encoder.
 
 | Arguments after flags | Behaviour |
 | --- | --- |
-| `cover.png audio.flac [output]` | Local image and audio. The audio can also be a URL. |
-| `backdrop.mp4 audio.wav [output]` | Local video, ignoring its soundtrack. By default it loops. |
-| `URL [output]` | Download audio and video, select the most saturated of five sampled frames. |
+| `audio.flac [output]` | Local audio over generated black. This is the default input form. |
+| `URL [output]` | Download audio only and render over generated black. |
+| `--bg cover.png audio.flac [output]` | Local image background. The audio can also be a URL. |
+| `--bg backdrop.mp4 audio.wav [output]` | Local video background, ignoring its soundtrack. By default it loops. |
+| `--bg URL [output]` | Download audio and video, then select the most saturated of five sampled frames. |
 | `--yt-bg URL [output]` | Use moving video from the same URL. Trimming seeks both streams together. |
-| `--background URL audio.wav [output]` | Use a separate online background. Add `--yt-bg` for motion. |
-| `--no-bg audio.wav [output]` | Use audio-only local input over generated black. |
-| `--no-bg URL [output]` | Download audio only and render over generated black. |
+| `--background PATH_OR_URL audio.wav [output]` | Use a separate local or online background; no `--bg` is needed. Add `--yt-bg` for URL motion. |
+| `--no-bg audio.wav [output]` | Explicitly use generated black, cancelling an earlier `--bg` setting. |
 
 A leading URL never changes meaning based on whether the following file exists.
+`--background` and `--yt-bg` enable background use themselves; `--bg` selects
+the positional background form. `--no-bg` cancels `--bg` but cannot be combined
+with `--background` or `--yt-bg` unless a later `--bg` restores background use.
 For an independent background, trimming seeks only the track. `--yt-bg`
 reduces contrast and holds the final video frame if the track lasts longer.
-`--no-bg` conflicts with `--background` and `--yt-bg`; background blur,
-brightness, contrast, vignette and frame-selection settings have no effect.
-`--frame-time` is a fallback for failed frame scoring, not a forced selection.
+Background blur, brightness, contrast, vignette and frame-selection settings
+have no effect over generated black. `--frame-time` is a fallback for failed
+frame scoring, not a forced selection.
 
 Downloads live under `${XDG_CACHE_HOME:-$HOME/.cache}/showcqt-encode/`.
 `--no-cache` bypasses reads and writes, not the download itself. `--print-cmd`
 skips the final encode only. It can still download media and select a frame;
 temporary paths in its output expire on exit. `--test` uses a fixed external
-video and a 30-second draft. For offline tests use `test_render.py` instead.
+URL and a 30-second draft. For offline tests use `test_render.py` instead.
 
 ## Tune the render
 
@@ -194,10 +200,10 @@ the phase cue and frequency readout off. For individual effects, start with
 `--waterfall` or `--profile waterfall-detail` and add only the desired flags.
 
 ```bash
- ./showcqt-encode --profile phosphor --trim-start 70 --trim-len 12 cover.png track.flac trace.mp4
- ./showcqt-encode --profile waterfall-detail --phase --stereo-boost 1.5 cover.png track.flac stereo.mp4
- ./showcqt-encode --waterfall --contour 0.9 --fill 0.6 --reactive-notes --history 5 cover.png track.flac notes.mp4
- ./showcqt-encode --waterfall --peaks 0.8 --peak-color ff00ff --render-scale 50 cover.png track.flac peaks.mp4
+ ./showcqt-encode --profile phosphor --trim-start 70 --trim-len 12 --bg cover.png track.flac trace.mp4
+ ./showcqt-encode --profile waterfall-detail --phase --stereo-boost 1.5 --bg cover.png track.flac stereo.mp4
+ ./showcqt-encode --waterfall --contour 0.9 --fill 0.6 --reactive-notes --history 5 --bg cover.png track.flac notes.mp4
+ ./showcqt-encode --waterfall --peaks 0.8 --peak-color ff00ff --render-scale 50 --bg cover.png track.flac peaks.mp4
 ```
 
 | Flag | Effect |
@@ -299,12 +305,12 @@ Choose one workflow per invocation. All except `--dry-run` can fetch URL
 media. Preview, estimation and benchmarking use temporary renders.
 
 ```bash
- ./showcqt-encode --profile garage --dry-run cover.png track.flac
- ./showcqt-encode --profile garage --sheet 78 cover.png track.flac compare.png
- ./showcqt-encode --profile studio --estimate cover.png track.flac
- ./showcqt-encode --benchmark --quality draft cover.png track.flac
- ./showcqt-encode --preview --analysis bass cover.png track.flac final.mp4
- ./showcqt-encode --archive --analysis detail cover.png track.flac master.mkv
+ ./showcqt-encode --profile garage --dry-run --bg cover.png track.flac
+ ./showcqt-encode --profile garage --sheet 78 --bg cover.png track.flac compare.png
+ ./showcqt-encode --profile studio --estimate --bg cover.png track.flac
+ ./showcqt-encode --benchmark --quality draft --bg cover.png track.flac
+ ./showcqt-encode --preview --analysis bass --bg cover.png track.flac final.mp4
+ ./showcqt-encode --archive --analysis detail --bg cover.png track.flac master.mkv
 ```
 
 - `--dry-run` shows resolved inputs, canvas, analysis bins and output. It

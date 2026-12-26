@@ -28,12 +28,21 @@ class RenderTests(unittest.TestCase):
         self.work = Path(temp.name)
         self.env = dict(os.environ, XDG_CACHE_HOME=temp.name, XDG_CONFIG_HOME=temp.name, HOME=temp.name)
 
+    def invoke(self, *args):
+        return subprocess.run(args, cwd=self.work, env=self.env, timeout=60,
+                              stdin=subprocess.DEVNULL, capture_output=True)
+
     def command(self, *args, fail=False):
-        result = subprocess.run(args, cwd=self.work, env=self.env, timeout=60,
-                                stdin=subprocess.DEVNULL, capture_output=True)
+        result = self.invoke(*args)
         self.assertEqual(result.returncode == 0, not fail,
                          (result.stdout + result.stderr)[-2000:].decode(errors="replace"))
         return result.stdout
+
+    def error(self, *args):
+        result = self.invoke(*args)
+        self.assertNotEqual(result.returncode, 0,
+                            (result.stdout + result.stderr)[-2000:].decode(errors="replace"))
+        return result.stderr
 
     def ffmpeg(self, *args):
         return self.command("ffmpeg", "-v", "error", *args)
@@ -82,7 +91,7 @@ class RenderTests(unittest.TestCase):
         ]:
             with self.subTest(size=size):
                 self.command(ENCODER, *opts, "--fps", "30", "--quality", "preview",
-                             "--trim-len", "0.4", "still.png", "mono track.wav", f"{size[1]}.mp4")
+                             "--trim-len", "0.4", "--bg", "still.png", "mono track.wav", f"{size[1]}.mp4")
                 self.check_render(f"{size[1]}.mp4", size, 30, 0.4)
 
     def test_frequency_position(self):
@@ -96,7 +105,7 @@ class RenderTests(unittest.TestCase):
                 self.ffmpeg("-f", "lavfi", "-i", f"sine=frequency={tone}:duration=0.6",
                             f"{tone}.wav")
                 self.command(ENCODER, "--quality", "preview", "--bar", *opts,
-                             "black.png", f"{tone}.wav", f"{tone}.mp4")
+                             "--bg", "black.png", f"{tone}.wav", f"{tone}.mp4")
                 # Sum luminance just above the axis, excluding the note labels.
                 pixels = self.ffmpeg("-ss", "0.25", "-i", f"{tone}.mp4", "-frames:v", "1",
                                      "-vf", "crop=1920:16:0:498,format=gray", "-f", "rawvideo", "-")
@@ -106,43 +115,63 @@ class RenderTests(unittest.TestCase):
                 bright = [x for x, value in enumerate(strength) if value >= peak * 0.9]
                 expected = 1920 * math.log(tone / low) / math.log(high / low) - 0.5
                 self.assertAlmostEqual(sum(bright) / len(bright), expected, delta=4)
-        self.command(ENCODER, "black.png", "black.png", "no-audio.mp4", fail=True)
+        self.command(ENCODER, "--bg", "black.png", "black.png", "no-audio.mp4", fail=True)
 
     def test_argument_errors_and_overwrite(self):
         self.sources()
         before = (self.work / "background.mp4").read_bytes()
+        help_text = self.command(ENCODER)
+        self.assertIn(b"Usage:", help_text)
+        self.assertIn(b"--bg URL [OUTPUT]", help_text)
+        for args, message in [
+            (("--quality", "preview"), b"missing required audio input"),
+            (("--bg",), b"missing required input: expected URL or BACKGROUND AUDIO"),
+            (("--bg", "background.mp4"), b"missing required audio input after background"),
+            (("--count",), b"missing value for --count"),
+        ]:
+            with self.subTest(args=args):
+                self.assertIn(message, self.error(ENCODER, *args))
         for opts in [["--count", "0"], ["--sono-h", "101"], ["--trim-start", "2"],
                      ["--basefreq", "400", "--endfreq", "200"]]:
-            self.command(ENCODER, *opts, "background.mp4", "mono track.wav", "bad.mp4", fail=True)
+            self.command(ENCODER, *opts, "--bg", "background.mp4", "mono track.wav", "bad.mp4", fail=True)
         self.assertFalse((self.work / "bad.mp4").exists())
-        self.command(ENCODER, "--overwrite", "background.mp4", "mono track.wav",
+        self.command(ENCODER, "--overwrite", "--bg", "background.mp4", "mono track.wav",
                      "background.mp4", fail=True)
         self.command(ENCODER, "--print-cmd", "https://example.invalid/input",
                      "background.mp4", fail=True)
-        printed = self.command(ENCODER, "--print-cmd", "background.mp4",
+        printed = self.command(ENCODER, "--print-cmd", "--bg", "background.mp4",
                                "mono track.wav", "planned.mp4")
         self.assertIn(b"ffmpeg -nostdin ", printed)
+        self.assertNotIn(b"color=black", printed)
         self.assertEqual(before, (self.work / "background.mp4").read_bytes())
-        self.command(ENCODER, "--quality", "preview", "background.mp4",
+        self.command(ENCODER, "--quality", "preview", "--bg", "background.mp4",
                      "mono track.wav", "out.mp4")
-        self.command(ENCODER, "background.mp4", "mono track.wav", "out.mp4", fail=True)
+        self.command(ENCODER, "--bg", "background.mp4", "mono track.wav", "out.mp4", fail=True)
         self.command(ENCODER, "--overwrite", "--quality", "preview", "--res", "square",
-                     "background.mp4", "mono track.wav", "out.mp4")
+                     "--bg", "background.mp4", "mono track.wav", "out.mp4")
         self.check_render("out.mp4", (1080, 1080), 24, 0.8)
 
-    def test_no_bg_black_audio_only(self):
+    def test_black_background_input_modes(self):
         self.ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=0.8",
                     "mono track.wav")
         printed = self.command(ENCODER, "--quality", "preview", "--print-cmd",
-                               "--no-bg", "mono track.wav", "planned.mp4")
+                               "mono track.wav", "planned.mp4")
         self.assertIn(b"color=black:s=1920x1080:r=24", printed)
         for flags in (["--yt-bg"], ["--background", "ignored.png"]):
             with self.subTest(flags=flags):
                 self.command(ENCODER, "--no-bg", *flags, "--dry-run",
                              "mono track.wav", "bad.mp4", fail=True)
-        plan = self.command(ENCODER, "--no-bg", "--dry-run",
-                            "mono track.wav", "planned.mp4")
-        self.assertIn(b"Background: none (black)", plan)
+        for flags, positional, expected in [
+            ([], ["mono track.wav", "planned.mp4"], b"Background: none (black)"),
+            (["--no-bg"], ["mono track.wav", "planned.mp4"], b"Background: none (black)"),
+            (["--bg"], ["ignored.png", "mono track.wav", "planned.mp4"], b"Background: ignored.png"),
+            (["--bg", "--no-bg"], ["mono track.wav", "planned.mp4"], b"Background: none (black)"),
+            (["--no-bg", "--bg"], ["ignored.png", "mono track.wav", "planned.mp4"], b"Background: ignored.png"),
+            (["--background", "ignored.png"], ["mono track.wav", "planned.mp4"], b"Background: ignored.png"),
+        ]:
+            with self.subTest(flags=flags):
+                plan = self.command(ENCODER, *flags, "--dry-run", *positional)
+                self.assertIn(expected, plan)
         self.command(ENCODER, "--quality", "preview", "--trim-start", "0",
                      "--trim-len", "0.4", "--no-bg", "mono track.wav", "black-bg.mp4")
         self.check_render("black-bg.mp4", (1920, 1080), 24, 0.4)
@@ -166,7 +195,7 @@ class RenderTests(unittest.TestCase):
             self.command(ENCODER, "--quality", "preview", "--analysis", "bass", "--bar",
                          "--stereo", "split", "--palette", "tide", "--persistence", "2",
                          "--decay", "0.7", "--axis", "notes", "--a4", "432",
-                         "--temperament", "just", *options, "black.png", "stereo.wav", output)
+                         "--temperament", "just", *options, "--bg", "black.png", "stereo.wav", output)
             video, audio = json.loads(self.command("ffprobe", "-v", "error", "-show_streams",
                                                     "-of", "json", output))["streams"]
             self.assertEqual(video["pix_fmt"], fmt)
@@ -187,7 +216,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn(b"3840 bins", plan)
         self.assertFalse((self.work / "showcqt-encode").exists())
         self.sources()
-        self.command(ENCODER, "--profile", "garage", "--sheet", "0.4",
+        self.command(ENCODER, "--profile", "garage", "--sheet", "0.4", "--bg",
                      "background.mp4", "mono track.wav", "compare.png")
         self.command(ENCODER, "--profile", "garage", "--sheet", "0.4", "--no-bg",
                      "mono track.wav", "black-compare.png")
@@ -196,7 +225,7 @@ class RenderTests(unittest.TestCase):
             # Ignore the captions: the actual spectral images should differ.
             panels = [image.crop((x, 52, x+800, 502)).tobytes() for x in (12, 824, 1636)]
             self.assertEqual(len(set(panels)), 3)
-        result = self.command(ENCODER, "--quality", "preview", "--estimate",
+        result = self.command(ENCODER, "--quality", "preview", "--estimate", "--bg",
                               "background.mp4", "mono track.wav", "sample.mp4")
         self.assertIn(b"Estimate for", result)
         self.assertFalse((self.work / "sample.mp4").exists())
@@ -206,7 +235,7 @@ class RenderTests(unittest.TestCase):
         self.ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=1.4", "tone.wav")
         self.command(ENCODER, "--res", "qhd", "--youtube", "--quality", "preview",
                      "--trim-start", "0", "--trim-len", "1.3",
-                     "black.png", "tone.wav", "qhd.mp4")
+                     "--bg", "black.png", "tone.wav", "qhd.mp4")
         probe = json.loads(self.command("ffprobe", "-v", "error", "-show_streams",
                                         "-of", "json", "qhd.mp4"))
         video, audio = probe["streams"]
@@ -242,17 +271,17 @@ class RenderTests(unittest.TestCase):
 
         self.command(ENCODER, "--res", "uhd", "--youtube", "--quality", "preview",
                      "--fps", "1", "--trim-start", "0", "--trim-len", "1.1",
-                     "black.png", "tone.wav", "uhd.mp4")
+                     "--bg", "black.png", "tone.wav", "uhd.mp4")
         video = json.loads(self.command("ffprobe", "-v", "error", "-select_streams", "v",
                                         "-show_streams", "-of", "json", "uhd.mp4"))["streams"][0]
         self.assertEqual((video["profile"], video["width"], video["height"],
                           video["pix_fmt"]), ("High", 3840, 2160, "yuv420p"))
         plan = self.command(ENCODER, "--res", "qhd", "--vertical", "--youtube",
-                            "--dry-run", "background", "audio", "portrait.mp4")
+                            "--dry-run", "--bg", "background", "audio", "portrait.mp4")
         self.assertIn(b"1440x2560", plan)
         self.assertIn(b"30-frame GOP", plan)
         fractional = self.command(ENCODER, "--youtube", "--fps", "30000/1001",
-                                  "--dry-run", "background", "audio", "fractional.mp4")
+                                  "--dry-run", "--bg", "background", "audio", "fractional.mp4")
         self.assertIn(b"15-frame GOP", fractional)
 
     def test_youtube_validation(self):
@@ -274,7 +303,7 @@ class RenderTests(unittest.TestCase):
                     r"|0.14*sin(2*PI*880*t)*gt(t\,0.4)+0.11*sin(2*PI*440*t):d=1.5:s=48000",
                     "tones.wav")
         self.command(ENCODER, "--profile", "waterfall", "--quality", "preview", "--crf", "14",
-                     "--fps", "30", "--count", "15", "black.png", "tones.wav", "fall.mp4")
+                     "--fps", "30", "--count", "15", "--bg", "black.png", "tones.wav", "fall.mp4")
         raw = self.ffmpeg("-ss", "1.3", "-i", "fall.mp4", "-frames:v", "1",
                           "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
         frame = Image.frombytes("RGB", (1920, 1080), raw)
@@ -308,7 +337,7 @@ class RenderTests(unittest.TestCase):
                     "phase.wav")
         self.command(ENCODER, "--profile", "phosphor", "--phase", "--fundamental",
                      "--history", "1", "--fade", "0.8", "--crf", "13", "--fps", "20",
-                     "black.png", "phase.wav", "phase.mp4")
+                     "--bg", "black.png", "phase.wav", "phase.mp4")
         raw = self.ffmpeg("-ss", "1.15", "-i", "phase.mp4", "-frames:v", "1",
                           "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
         frame = Image.frombytes("RGB", (1920, 1080), raw)
@@ -323,7 +352,7 @@ class RenderTests(unittest.TestCase):
 
     def test_waterfall_colours_peaks_and_render_scale(self):
         plan = self.command(ENCODER, "--waterfall", "--render-scale", "50",
-                            "--dry-run", "background", "audio", "plan.mp4")
+                            "--dry-run", "--bg", "background", "audio", "plan.mp4")
         self.assertIn(b"960 bins", plan)
         Image.new("RGB", (320, 180)).save(self.work / "black.png")
         self.ffmpeg("-f", "lavfi", "-i",
@@ -334,7 +363,7 @@ class RenderTests(unittest.TestCase):
                      "--trim-len", "1.2", "--waterfall", "--weighting", "flat",
                      "--compression", "75", "--left-color", "ff0000", "--mid-color", "00ff00",
                      "--right-color", "0000ff", "--peaks", "1", "--peak-color", "ff00ff",
-                     "--render-scale", "50", "--crf", "13", "black.png", "tones.wav", "colour.mp4")
+                     "--render-scale", "50", "--crf", "13", "--bg", "black.png", "tones.wav", "colour.mp4")
         video = json.loads(self.command("ffprobe", "-v", "error", "-select_streams", "v",
                                         "-show_streams", "-of", "json", "colour.mp4"))["streams"][0]
         self.assertEqual((video["width"], video["height"]), (1920, 1080))
@@ -377,12 +406,12 @@ class RenderTests(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             url = f"http://127.0.0.1:{server.server_port}/background.mp4"
             try:
-                black = self.command(ENCODER, "--print-cmd", "--no-bg", url, "black-url.mp4")
+                black = self.command(ENCODER, "--print-cmd", url, "black-url.mp4")
                 self.assertIn(b"color=black", black)
                 cache = self.work / "showcqt-encode"
                 self.assertTrue(list(cache.glob("*/audio.*")))
                 self.assertFalse(list(cache.glob("*/video.*")))
-                self.command(ENCODER, "--quality", "preview", url, "still.mp4")
+                self.command(ENCODER, "--quality", "preview", "--bg", url, "still.mp4")
                 self.check_render("still.mp4", (1920, 1080), 24, 0.32, tone=880)
                 audio, = cache.glob("*/audio.*")
                 audio.rename(audio.with_suffix(".part"))

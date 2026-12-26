@@ -138,6 +138,7 @@
         <article class="card">
           <h3>CLI workflow</h3>
           <ul>
+            <li>Generated black by default, with optional still or moving backgrounds.</li>
             <li>Reusable profiles, offline dry runs and render estimates.</li>
             <li>Contact sheets, batch rendering and shell completion.</li>
             <li>Scaled internal rendering for faster previews.</li>
@@ -208,11 +209,12 @@
   https://github.com/mxmilkiib/showcqt-bash.git
 cd showcqt-bash
 
-./showcqt-encode --profile waterfall \
+./showcqt-encode track.flac black.mp4
+./showcqt-encode --profile waterfall --bg \
   cover.png track.flac waterfall.mp4
-./showcqt-encode --profile phosphor \
+./showcqt-encode --profile phosphor --bg \
   cover.png track.flac phosphor.mp4
-./showcqt-encode --waterfall \
+./showcqt-encode --waterfall --bg \
   --peaks 0.8 --render-scale 50 \
   cover.png track.flac preview.mp4</code></pre>
       </div>

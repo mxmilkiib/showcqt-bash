@@ -1,16 +1,17 @@
 #!/bin/bash
-# showcqt-encode — render a showcqt visualisation over a background image.
+# showcqt-encode - render a constant-Q music visualisation.
 #
 # Usage:
-#   showcqt-encode [--bar|--low|--waterfall] [flags] URL [output]
-#   showcqt-encode [--bar|--low|--waterfall] [flags] background input [output]
-#   showcqt-encode [--bar|--low|--waterfall] [flags] --no-bg input [output]
+#   showcqt-encode [flags] AUDIO [OUTPUT]
+#   showcqt-encode [flags] --bg URL [OUTPUT]
+#   showcqt-encode [flags] --bg BACKGROUND AUDIO [OUTPUT]
+#   showcqt-encode [flags] --background PATH_OR_URL AUDIO [OUTPUT]
 #
-# When a single URL is given, yt-dlp fetches the best audio and extracts a
-# still frame from the video to use as the background automatically.
-# A local background takes a second audio argument. Use --background to
-# explicitly pair a background URL with a separate audio file or URL.
-# --no-bg uses black instead and treats one positional input as the audio.
+# Positional arguments are the audio and optional output. Generated black is
+# the default background. --bg restores positional background input; with a
+# URL, the same video provides audio and a colour-matched still. Use
+# --background to pair an explicit image, video or URL with separate audio,
+# --yt-bg for moving rather than still video, and --no-bg to cancel --bg.
 #
 # Modes:
 #   --bar       Bar-only display: bar reflected beneath, composited over bg.
@@ -18,9 +19,10 @@
 #   --waterfall Spectrum above a centred note strip, history scrolling below.
 #
 # Flags:
-#   --yt-bg             Instead of a still frame, use the full video (contrast-
-#                       reduced) as a live background. Local video is supported.
-#   --no-bg             Use a black background; one positional input is audio.
+#   --bg                Use a positional background instead of generated black.
+#   --yt-bg             Use moving video with reduced contrast instead of a
+#                       still frame. Local video is supported.
+#   --no-bg             Use generated black, cancelling an earlier --bg.
 #   --frame-time N      Seconds into the video to extract the still frame
 #                       (default: 30).
 #   --res hd|qhd|uhd|square Output resolution preset (default: hd).
@@ -68,13 +70,14 @@ script_dir=$(dirname "$(realpath "$0")")
 
 _help() {
     cat <<'EOF'
-showcqt-encode — render a showcqt visualisation over a background image.
+showcqt-encode - render a constant-Q music visualisation.
 
 Usage:
-  showcqt-encode [--bar|--low|--waterfall] [flags] URL [output]
-  showcqt-encode [--bar|--low|--waterfall] [flags] background input [output]
-  showcqt-encode [flags] --background PATH_OR_URL input [output]
-  showcqt-encode [flags] --no-bg input [output]
+  showcqt-encode [flags] AUDIO [OUTPUT]
+  showcqt-encode [flags] --bg URL [OUTPUT]
+  showcqt-encode [flags] --bg BACKGROUND AUDIO [OUTPUT]
+  showcqt-encode [flags] --background PATH_OR_URL AUDIO [OUTPUT]
+  showcqt-encode [flags] --yt-bg URL [OUTPUT]
   showcqt-encode --batch jobs.tsv [flags]
 
 Workflows:
@@ -87,19 +90,26 @@ Workflows:
   --sheet SECONDS       compare fast, classic and bass at one timestamp in a PNG
 
 Modes (default: --low):
-  --low    Bar, axis and sonogram over background.
-  --bar    Bar-only: bar reflected beneath, composited over background.
-  --waterfall  Upper spectrum, centred notes, downward history.
-               Left-only orange, right-only blue, equal levels white.
+  --low        bar, axis and sonogram over the background
+  --bar        bar only, reflected beneath the axis
+  --waterfall  upper spectrum, centred notes and downward history;
+               left-only orange, right-only blue, equal levels white
 
-Input:
-  A single URL uses yt-dlp for both audio and background (colour-matched
-  still frame). With a local background image/video, supply audio as a
-  file or URL. A leading URL always means URL [output]. --no-bg instead
-  treats one positional input as the audio.
-  --background PATH_OR_URL  separate background (URL selects a still unless --yt-bg)
-  -o, --output PATH        output instead of the final positional argument
-  --overwrite              allow replacing an existing output (default: refuse)
+Input and background:
+  Positional arguments are AUDIO [OUTPUT]. Generated black is the default.
+  --bg                  use a positional background: URL alone, or BACKGROUND AUDIO
+  --background PATH_OR_URL
+                        use a separate background; this itself enables background use
+  --yt-bg               use moving video instead of extracting a URL still; apply
+                        contrast reduction and hold the final frame rather than looping
+  --no-bg               use generated black, cancelling an earlier --bg
+  -o, --output PATH     output instead of the final positional argument
+  --overwrite           allow replacing an existing output (default: refuse)
+
+  A URL background selects the most saturated of five sampled frames unless
+  --yt-bg is set. A local video loops by default; --yt-bg holds its final
+  frame instead. Background treatment flags have no effect without --bg,
+  --background or --yt-bg.
 
 Quality presets (applied before individual flags, so flags override):
   --quality preview  crf=32  preset=ultrafast  fps=24  count=1  fcount=0  (instant check)
@@ -112,7 +122,7 @@ Quality presets (applied before individual flags, so flags override):
   DSP quality:     preview = draft = good < high < best  (count, fcount)
   render speed:    preview >> draft > good >= high >> best
 
-All flags and their defaults:
+Visualisation flags and defaults:
   --res hd|qhd|uhd|square
                         output resolution: 1920x1080, 2560x1440,
                         3840x2160 or 1080x1080 (default hd)
@@ -135,19 +145,18 @@ All flags and their defaults:
                         waterfall: half the space outside the axis)
   --count N             CQT transforms per frame (also history rows per frame
                         unless --history is set). More passes cost more CPU.
-  --fcount N            Frequency oversampling 0-10 (0 = automatic). Adds extra
-                        bins between semitones; makes the bar smoother
-                        horizontally, especially at high frequencies.
-  --tc N                Timeclamp 0.002-1.0 (default: 0.33).  Higher biases
-                        toward frequency resolution; lower toward transients.
-  --basefreq N          Lowest frequency in Hz (default: approx. 20.015).
-  --endfreq N           Highest frequency in Hz (default: approx. 20495.597).
-  --analysis NAME        classic, fast, bass or detail; independent of --quality
-  --window NAME          classic or adaptive (48 cycles, 12 ms floor, tc ceiling)
-  --attack N             CQT attack in seconds, 0-1 (default 0.033)
-  --axis MODE            auto, notes, hz or off (custom scales use generated notes)
-  --a4 HZ                concert pitch for note labels (default 440)
-  --temperament NAME     equal, just or pythagorean, rooted at A
+  --fcount N            frequency oversampling 0-10 (0 = automatic); adds extra
+                        bins between semitones and smooths high-frequency bars
+  --tc N                timeclamp 0.002-1.0 (default: 0.33); higher biases
+                        toward frequency resolution, lower toward transients
+  --basefreq N          lowest frequency in Hz (default: approx. 20.015)
+  --endfreq N           highest frequency in Hz (default: approx. 20495.597)
+  --analysis NAME       classic, fast, bass or detail; independent of --quality
+  --window NAME         classic or adaptive (48 cycles, 12 ms floor, tc ceiling)
+  --attack N            CQT attack in seconds, 0-1 (default 0.033)
+  --axis MODE           auto, notes, hz or off (custom scales use generated notes)
+  --a4 HZ               concert pitch for note labels (default 440)
+  --temperament NAME    equal, just or pythagorean, rooted at A
   --hue N               hue rotation degrees on whole visualiser (default: 0)
   --left-hue N          hue for L channel (enables L/R split mode)
   --right-hue N         hue for R channel (enables L/R split mode)
@@ -180,28 +189,26 @@ Waterfall effects (mix stereo, original palette, NumPy and Pillow):
   --tilt N              visual compensation in dB/octave about 440 Hz, -6 to 6
   --render-scale N      internal effects resolution percentage, 30-100 (default 100)
 
-Background and workflow:
-  --contrast N          eq contrast for --yt-bg backdrop (default: 0.35)
-  --blur-bg N           gblur sigma on background (default: 0 = off)
+Background treatment and workflow:
+  --contrast N          eq contrast for a --yt-bg backdrop (default: 0.35)
+  --blur-bg N           gblur sigma on the background (default: 0 = off)
   --bg-opacity N        background brightness multiplier 0-1 (default: 1.0)
-  --vignette            radial vignette on background
-  --yt-bg               use full video as live background (contrast-reduced)
-  --no-bg               use black and skip background video download/extraction
-  --frame-time N        still frame seek time fallback in seconds (default: 30)
+  --vignette            radial vignette on the background
+  --frame-time N        still-frame seek fallback in seconds (default: 30)
   --trim                encode 45s preview from 1/3 into the track
   --trim-start N        override trim seek point in seconds (implies --trim)
   --trim-len N          override trim clip length in seconds (default: 45)
   --test                shorthand: fixed test URL + --trim-len 30 + --quality draft
   --no-cache            skip download cache; always re-fetch
-  --print-cmd           skip final encode; URL downloads and frame selection still run
+  --print-cmd           skip final encode; downloads and frame selection still run
   -h, --help            show this message
 
-Template command with all defaults explicit:
-  showcqt-encode --low \
+Template for a still-background URL render, with defaults explicit:
+  showcqt-encode --low --bg \
     --res hd --fps 60 --crf 19 --preset slow \
     --bar-gain 2 --sono-gain 4 \
     --count 1 --fcount 0 --tc 0.33 \
-    --contrast 0.35 --blur-bg 0 --bg-opacity 1.0 \
+    --blur-bg 0 --bg-opacity 1.0 \
     --hue 0 --sono-h 180 --frame-time 30 \
     'https://www.youtube.com/watch?v=XXXXXXXXXXX'
 EOF
@@ -212,6 +219,10 @@ EOF
 # ---------------------------------------------------------------------------
 
 die() { echo "Error: $*" >&2; exit 1; }
+if (( $# == 0 )); then
+    _help
+    exit 0
+fi
 if [[ ${1:-} == --batch ]]; then
     [[ -f ${2:-} ]] || die "Expected a batch TSV file"
     exec python3 "$script_dir/showcqt_jobs.py" batch "$2" "${@:3}"
@@ -237,7 +248,8 @@ fi
 
 mode="low"
 yt_bg=0
-no_bg=0
+no_bg=1
+no_bg_explicit=0
 res="hd"
 vertical=0
 bg_contrast="0.35"
@@ -293,17 +305,25 @@ trim=0
 trim_start=""
 trim_len=""
 
+takes_value() {
+    case "$1" in
+        --contour|--fill|--bloom|--phosphor|--stereo-boost|--left-color|--mid-color|--right-color|--peaks|--peak-range|--peak-color|--note-release|--history|--fade|--transients|--compression|--tilt|--render-scale) return 0 ;;
+        --background|-o|--output|--res|--contrast|--blur-bg|--bg-opacity|--hue|--left-hue|--right-hue|--stereo|--palette|--weighting|--decay|--persistence|--depth|--audio) return 0 ;;
+        --crf|--preset|--fps|--frame-time|--sono-h|--bar-gain|--sono-gain|--count|--fcount|--tc|--analysis|--window|--attack|--axis|--a4|--temperament|--basefreq|--endfreq|--quality|--sheet|--trim-start|--trim-len) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # Consume all leading flags before the positional arguments.
 while true; do
     case "${1:-}" in
         --reactive-notes|--octaves|--phase|--fundamental)
             [[ $1 != --phase ]] || phase=1
             effects+=("$1"); shift; continue ;;
-        --bar|--low|--waterfall|--yt-bg|--no-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--youtube|--) ;;
+        --bar|--low|--waterfall|--bg|--yt-bg|--no-bg|--vertical|--vignette|--test|--no-cache|--print-cmd|--overwrite|--archive|--trim|--help|--dry-run|--estimate|--preview|--benchmark|--youtube|--) ;;
         --*|-o)
-            if [[ -z "${2:-}" || "$2" == --* ]]; then
-                echo "Error: missing value or unknown option: $1" >&2
-                exit 1
+            if takes_value "$1"; then
+                [[ -n ${2:-} && $2 != --* ]] || die "missing value for $1"
             fi ;;
     esac
     case "${1:-}" in
@@ -314,9 +334,10 @@ while true; do
             [[ $1 != --history ]] || history=$2
             [[ $1 != --render-scale ]] || render_scale=$2
             effects+=("$1" "$2"); shift 2 ;;
-        --yt-bg)       yt_bg=1;              shift ;;
-        --no-bg)       no_bg=1;              shift ;;
-        --background)  background_arg="$2";  shift 2 ;;
+        --bg)          no_bg=0; no_bg_explicit=0; shift ;;
+        --yt-bg)       yt_bg=1; (( no_bg_explicit )) || no_bg=0; shift ;;
+        --no-bg)       no_bg=1; no_bg_explicit=1; shift ;;
+        --background)  background_arg="$2"; (( no_bg_explicit )) || no_bg=0; shift 2 ;;
         -o|--output)   output_arg="$2";      shift 2 ;;
         --overwrite)   overwrite=-y;         shift ;;
         --vertical)    vertical=1;           shift ;;
@@ -467,12 +488,21 @@ else
         url_mode=1
         background=$1
     else
-        (( $# >= 2 )) || die "Expected URL or background and audio. See --help."
+        (( $# > 0 )) || die "missing required input: expected URL or BACKGROUND AUDIO"
+        (( $# > 1 )) || die "missing required audio input after background: $1"
         background=$1
         shift
     fi
 fi
-(( $# == 1 || $# == 2 )) || die "Expected input and optional output. See --help."
+if (( $# == 0 )); then
+    die "missing required audio input"
+elif (( $# > 2 )); then
+    if (( no_bg )); then
+        die "expected AUDIO [OUTPUT]; got $# positional arguments (use --bg for a positional background)"
+    else
+        die "expected AUDIO [OUTPUT] after the background; got $# positional arguments"
+    fi
+fi
 input=$1
 if (( $# == 2 )); then
     [[ -z $output_arg ]] || die "Specify output only once."
