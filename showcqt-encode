@@ -1471,12 +1471,15 @@ if ! "${ffmpeg_cmd[@]}" \
     }
     /^frame=/ {
         # Parse time= and fps= from the progress line.
-        match($0, /time=([0-9:.]+)/, t)
-        match($0, /fps=[ ]*([0-9.]+)/, f)
-        match($0, /speed=[ ]*([0-9.]+)x/, s)
+        if (!match($0, /time=([0-9:.]+)/, t))
+            next
         elapsed = hms_to_s(t[1])
-        fps     = f[1] + 0
-        speed   = s[1] + 0
+        fps     = 0
+        speed   = 0
+        if (match($0, /fps=[ ]*([0-9.]+)/, f))
+            fps = f[1] + 0
+        if (match($0, /speed=[ ]*([0-9.]+)x/, s))
+            speed = s[1] + 0
         pct     = (dur > 0) ? int(elapsed / dur * 100) : 0
         if (pct > 100) pct = 100
         filled  = int(pct * 40 / 100)
