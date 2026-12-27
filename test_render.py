@@ -412,6 +412,108 @@ class RenderTests(unittest.TestCase):
             with self.subTest(flags=flags):
                 self.command(ENCODER, *flags, "--dry-run", "https://example.invalid", fail=True)
 
+    def fake_playlist(self):
+        payload = json.dumps({
+            "_type": "playlist",
+            "title": "Example Playlist",
+            "entries": [
+                {"_type": "url", "ie_key": "Youtube", "id": "abc123",
+                 "url": "https://www.youtube.com/watch?v=abc123", "title": "First Song"},
+                {"_type": "url", "ie_key": "Youtube", "id": "def456",
+                 "url": "https://www.youtube.com/watch?v=def456", "title": "Second Song"},
+            ],
+        })
+        fake = self.work / "yt-dlp"
+        fake.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, shutil, sys\n"
+            f"payload = json.loads({payload!r})\n"
+            "if '--flat-playlist' in sys.argv:\n"
+            "    numbered = list(enumerate(payload['entries'], 1))\n"
+            "    if '-I' in sys.argv:\n"
+            "        spec = sys.argv[sys.argv.index('-I') + 1]\n"
+            "        if spec.isdigit():\n"
+            "            numbered = [item for item in numbered if item[0] == int(spec)]\n"
+            "    for position, entry in numbered:\n"
+            "        row = (position, entry['id'], entry['title'], entry['url'], entry['ie_key'], payload['title'])\n"
+            "        print('\\t'.join(json.dumps(field) for field in row))\n"
+            "else:\n"
+            "    output = sys.argv[sys.argv.index('--output') + 1].replace('%(ext)s', 'wav')\n"
+            "    shutil.copyfile('mono track.wav', output)\n"
+            "    print(output)\n",
+            encoding="utf-8")
+        fake.chmod(0o755)
+        self.env["PATH"] = str(self.work) + os.pathsep + self.env.get("PATH", "")
+
+    def test_playlist_dry_run_backgrounds_and_collisions(self):
+        self.fake_playlist()
+        self.assertIn(b"Expected a playlist URL", self.error(ENCODER, "--playlist"))
+        output_dir = self.work / "playlist output"
+        result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST",
+                             "--output-dir", str(output_dir), "--quality", "preview", "--dry-run")
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+        self.assertIn(b"Playlist: Example Playlist (2 videos)", result.stderr)
+        self.assertIn(b"https://www.youtube.com/watch?v=abc123", result.stdout)
+        self.assertIn(b"Background: none (black)", result.stdout)
+        self.assertIn(b"001_First_Song.mp4", result.stdout)
+        self.assertFalse(output_dir.exists())
+
+        result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST",
+                             "--output-dir", str(output_dir), "--quality", "preview", "--dry-run", "--bg")
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+        self.assertIn(b"Audio: https://www.youtube.com/watch?v=abc123\n"
+                      b"Background: https://www.youtube.com/watch?v=abc123", result.stdout)
+
+        result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST",
+                             "--output-dir", str(output_dir), "--background", "shared.png",
+                             "--quality", "preview", "--dry-run")
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+        self.assertIn(b"Audio: https://www.youtube.com/watch?v=abc123\n"
+                      b"Background: shared.png", result.stdout)
+
+        result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST",
+                             "--output-dir", str(output_dir), "--playlist-items", "2",
+                             "--quality", "preview", "--dry-run")
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+        self.assertIn(b"Playlist: Example Playlist (1 video)", result.stderr)
+        self.assertIn(b"002_Second_Song.mp4", result.stdout)
+        self.assertNotIn(b"001_First_Song.mp4", result.stdout)
+
+        output_dir.mkdir()
+        (output_dir / "001_First_Song.mp4").write_bytes(b"existing")
+        result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST",
+                             "--output-dir", str(output_dir), "--quality", "preview", "--dry-run")
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+        self.assertIn(b"001_First_Song-1.mp4", result.stdout)
+        for flags in (["--overwrite"], ["--output", "one.mp4"], ["positional"],
+                      ["--output-dir"], ["--playlist-items"]):
+            with self.subTest(flags=flags):
+                result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST", *flags)
+                self.assertNotEqual(result.returncode, 0)
+        result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST",
+                             "--output-dir", str(output_dir), "--archive", "--dry-run")
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+        self.assertIn(b"001_First_Song.mkv", result.stdout)
+        result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST",
+                             "--output-dir", str(output_dir), "--profile", "waterfall", "--dry-run")
+        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode(errors="replace"))
+        self.assertIn(b"8-bit waterfall", result.stdout)
+
+    def test_playlist_continues_after_item_failure(self):
+        self.ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=0.8", "mono track.wav")
+        self.fake_playlist()
+        output_dir = self.work / "playlist output"
+        output_dir.mkdir()
+        (output_dir / "001_First_Song.mp4").write_bytes(b"existing")
+        result = self.invoke(ENCODER, "--playlist", "https://www.youtube.com/playlist?list=PLTEST",
+                             "--output-dir", str(output_dir), "--quality", "preview",
+                             "--no-auto-rename", "--trim-start", "0", "--trim-len", "0.4")
+        self.assertEqual(result.returncode, 1, (result.stdout + result.stderr).decode(errors="replace"))
+        self.assertIn(b"Playlist finished with 1 failed item(s)", result.stderr)
+        self.assertIn(b"Output exists:", result.stderr)
+        self.assertFalse((output_dir / "001_First_Song-1.mp4").exists())
+        self.assertGreater((output_dir / "002_Second_Song.mp4").stat().st_size, 0)
+
     @unittest.skipUnless(shutil.which("yt-dlp"), "URL checks need yt-dlp")
     def test_url_cache(self):
         self.sources()

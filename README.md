@@ -121,8 +121,10 @@ frame scoring, not a forced selection.
 Downloads live under `${XDG_CACHE_HOME:-$HOME/.cache}/showcqt-encode/`.
 `--no-cache` bypasses reads and writes, not the download itself. `--print-cmd`
 skips the final encode only. It can still download media and select a frame;
-temporary paths in its output expire on exit. `--test` uses a fixed external
-URL and a 30-second draft. For offline tests use `test_render.py` instead.
+temporary paths in its output expire on exit. `--dry-run` downloads no media,
+although expanding a playlist still requires playlist metadata. `--test` uses
+a fixed external URL and a 30-second draft. For offline tests use
+`test_render.py` instead.
 
 ## Tune the render
 
@@ -349,9 +351,28 @@ with `#` are ignored. Jobs run sequentially and stop on failure. Batch mode
 keeps stricter fail-fast output checking, rejecting duplicate or existing
 destinations rather than numbering them. Plan with `--dry-run` first.
 
+`--playlist URL` also goes first. It expands a YouTube playlist with yt-dlp,
+then renders the selected entries sequentially. Generated black is the
+default. Add `--bg` for each video's selected still or `--yt-bg` for each
+moving video; `--background PATH_OR_URL` instead uses one shared background.
+Outputs are numbered by playlist position and sanitised title, such as
+`001_First_Song.mp4`. Existing outputs follow the usual automatic numbering
+rather than overwriting. `--output-dir DIR` selects a directory and
+`--playlist-items SPEC` passes yt-dlp's index selection, such as `1:10,15`.
+Render flags are validated once before the batch. Entries that cannot be
+expanded are skipped; individual render failures are reported and later
+entries still run, with a nonzero exit if anything failed. `--dry-run`
+prints the per-item plans without downloading media. Single-output,
+interactive, benchmarking, overwrite and contact-sheet workflows are not
+meaningful across a playlist and are rejected.
+
 ```bash
  ./showcqt-encode --batch jobs.tsv --profile garage --dry-run
  ./showcqt-encode --batch jobs.tsv --profile garage
+ ./showcqt-encode --playlist 'https://www.youtube.com/playlist?list=...' \
+   --profile waterfall --output-dir renders --playlist-items 1:10 --dry-run
+ ./showcqt-encode --playlist 'https://www.youtube.com/playlist?list=...' \
+   --profile waterfall --output-dir renders --playlist-items 1:10
  source ./showcqt-completion.sh
 ```
 

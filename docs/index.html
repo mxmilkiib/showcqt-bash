@@ -140,7 +140,7 @@
           <ul>
             <li>Generated black by default, with optional still or moving backgrounds.</li>
             <li>Reusable profiles, offline dry runs and render estimates.</li>
-            <li>Contact sheets, batch rendering and shell completion.</li>
+            <li>Contact sheets, TSV batches, YouTube playlists and shell completion.</li>
             <li>Scaled internal rendering for faster previews.</li>
           </ul>
         </article>
@@ -247,7 +247,9 @@ cd showcqt-bash
   cover.png track.flac phosphor.mp4
 ./showcqt-encode --waterfall --bg \
   --peaks 0.8 --render-scale 50 \
-  cover.png track.flac preview.mp4</code></pre>
+  cover.png track.flac preview.mp4
+./showcqt-encode --playlist PLAYLIST_URL \
+  --profile waterfall --output-dir renders</code></pre>
       </div>
     </section>
 
@@ -267,7 +269,8 @@ cd showcqt-bash
         <li><code>--youtube --res qhd</code> for 1440p upload-oriented output.</li>
         <li><code>--archive</code> for FFV1 video with FLAC audio.</li>
         <li><code>--render-scale 50</code> for faster effects previews.</li>
-        <li><code>--dry-run</code> for network-free render planning.</li>
+        <li><code>--playlist</code> with <code>--playlist-items</code> for selected YouTube batches.</li>
+        <li><code>--dry-run</code> for render planning without media downloads.</li>
       </ul>
     </section>
 

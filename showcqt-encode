@@ -79,15 +79,23 @@ Usage:
   showcqt-encode [flags] --background PATH_OR_URL AUDIO [OUTPUT]
   showcqt-encode [flags] --yt-bg URL [OUTPUT]
   showcqt-encode --batch jobs.tsv [flags]
+  showcqt-encode --playlist URL [flags] [--output-dir DIR] [--playlist-items SPEC]
 
 Workflows:
-  --profile NAME        first flag; read named settings before CLI overrides
+  --profile NAME        first flag, or first render flag in batch/playlist mode;
+                        read named settings before CLI overrides
   --batch FILE          first flag; tab-separated background, audio and output
-  --dry-run             print a network-free plan, without downloads or rendering
+  --playlist URL        first flag; render each YouTube playlist entry sequentially
+  --output-dir DIR      playlist output directory (default: current directory)
+  --playlist-items SPEC playlist indices for yt-dlp, such as 1:10,15 (default: all)
+  --dry-run             print a render plan without media downloads or rendering
   --estimate            measure a two-second sample and estimate size and time
   --preview             play up to six seconds, then ask before encoding
   --benchmark           time cumulative stages on a two-second sample
   --sheet SECONDS       compare fast, classic and bass at one timestamp in a PNG
+
+  Playlist outputs are NNN_sanitised-title.ext. Black is the default; --bg or
+  --yt-bg uses each entry's video, while --background uses one shared background.
 
 Modes (default: --low):
   --low        bar, axis and sonogram over the background
@@ -228,6 +236,10 @@ if [[ ${1:-} == --batch ]]; then
     [[ -f ${2:-} ]] || die "Expected a batch TSV file"
     exec python3 "$script_dir/showcqt_jobs.py" batch "$2" "${@:3}"
 fi
+if [[ ${1:-} == --playlist ]]; then
+    [[ ${2:-} == http://* || ${2:-} == https://* ]] || die "Expected a playlist URL"
+    exec python3 "$script_dir/showcqt_jobs.py" playlist "$2" "${@:3}"
+fi
 if [[ ${1:-} == --profile ]]; then
     [[ ${2:-} =~ ^[a-zA-Z0-9_-]+$ ]] || die "Expected a profile name"
     profile="${XDG_CONFIG_HOME:-$HOME/.config}/showcqt-encode/$2.conf"
@@ -238,7 +250,7 @@ if [[ ${1:-} == --profile ]]; then
         [[ -z $opt || $opt == \#* ]] && continue
         [[ $opt == --* && -z $extra ]] || die "Expected one option per line in $profile"
         case "$opt" in
-            --overwrite|--no-auto-rename|--test|--background|--output|--batch|--profile|--preview|--sheet|--estimate|--benchmark|--dry-run|--print-cmd|--help|--)
+            --overwrite|--no-auto-rename|--test|--background|--output|--batch|--playlist|--output-dir|--playlist-items|--profile|--preview|--sheet|--estimate|--benchmark|--dry-run|--print-cmd|--help|--)
                 die "Not a render setting: $opt" ;;
         esac
         profile_args+=("$opt")
