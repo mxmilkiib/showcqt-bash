@@ -197,6 +197,14 @@ profile now uses flat weighting; both renders had identical decoded audio
 hashes. The original split stereo MP4 decoded without error: 1920x1080, 360 frames, 30 fps,
 12.000 s each of video and audio, 3,113,406 bytes.
 
+The project page now uses the same licensed passage across seven four-second
+loops: reference waterfall, phosphor, waterfall detail, garage bar, low ember,
+square waterfall and portrait neon bar. Landscape loops are 960x540, the square
+loop 540x540 and the portrait loop 540x960; together the seven videos occupy
+about 1.30 MiB. Posters and stills carry the same CC BY-NC attribution. The
+browser starts muted playback only while a video is near the viewport and pauses
+it off screen, while `prefers-reduced-motion` leaves playback under manual control.
+
 The [waterfall example](profiles/waterfall.conf) now uses the same excerpt
 at 60 fps and the original 1920x48 double-sided note strip, as in the
 [Punkadiddle reference](https://www.youtube.com/watch?v=bVU_mnHizgo).

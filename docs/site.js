@@ -20,6 +20,11 @@
       src: "screenshots/waterfall-detail.png",
       alt: "Detailed centred waterfall with narrow low-frequency spectral peaks",
       caption: "Waterfall detail: longer bass analysis, narrower peaks and denser frequency sampling."
+    },
+    {
+      src: "screenshots/garage.png",
+      alt: "Mirrored cyan and blue bar spectrum over dark sleeve-style artwork with track titles",
+      caption: "Garage bar: mirrored split spectra, tide colours, generated artwork and track titles."
     }
   ];
 
@@ -38,17 +43,28 @@
   show();
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reducedMotion) {
-    for (const video of document.querySelectorAll("video[autoplay]")) {
-      video.pause();
-      video.removeAttribute("autoplay");
-    }
-  } else {
+  if (!reducedMotion) {
     window.setInterval(() => {
       let next = index;
       while (next === index) next = Math.floor(Math.random() * shots.length);
       index = next;
       show();
     }, 7000);
+
+    const videos = document.querySelectorAll("video[data-autoplay]");
+    if ("IntersectionObserver" in window) {
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.play().catch(() => {});
+          } else {
+            entry.target.pause();
+          }
+        }
+      }, {rootMargin: "120px", threshold: 0.2});
+      for (const video of videos) observer.observe(video);
+    } else {
+      for (const video of videos) video.play().catch(() => {});
+    }
   }
 })();

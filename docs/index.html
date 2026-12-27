@@ -150,29 +150,52 @@
     <section class="section examples" id="examples" aria-labelledby="examples-title">
       <div class="section-heading">
         <p class="eyebrow">Examples</p>
-        <h2 id="examples-title">One passage in stills and motion.</h2>
+        <h2 id="examples-title">One passage, several signal displays.</h2>
         <ul class="section-list">
           <li>Source passage: 01:10-01:22 of Diamond Cuts' <cite>The Elbow Shuffle</cite>.</li>
-          <li>Video loops: four seconds, 960x540, muted by default with sound available through the player controls.</li>
-          <li>Licence: CC BY-NC 4.0, with attribution retained here and in the image metadata.</li>
+          <li>Video loops: four seconds, muted by default with sound available through the player controls.</li>
+          <li>Playback starts in view and pauses off screen, keeping the larger gallery light.</li>
+          <li>Licence: CC BY-NC 4.0, with attribution retained here and in the media metadata.</li>
         </ul>
       </div>
 
-      <div class="video-grid" role="group" aria-label="Short video examples">
+      <h3 class="example-subheading">Landscape loops</h3>
+      <div class="video-grid" role="group" aria-label="Landscape video examples">
         <figure>
-          <video src="videos/waterfall-loop.mp4" poster="screenshots/waterfall.png" width="960" height="540" autoplay muted loop playsinline controls preload="metadata"></video>
+          <video src="videos/waterfall-loop.mp4" poster="screenshots/waterfall.png" width="960" height="540" muted loop playsinline controls preload="metadata" data-autoplay></video>
           <figcaption><strong>Waterfall loop.</strong> The restrained stereo reference layout.</figcaption>
         </figure>
         <figure>
-          <video src="videos/phosphor-loop.mp4" poster="screenshots/phosphor.png" width="960" height="540" autoplay muted loop playsinline controls preload="metadata"></video>
+          <video src="videos/phosphor-loop.mp4" poster="screenshots/phosphor.png" width="960" height="540" muted loop playsinline controls preload="metadata" data-autoplay></video>
           <figcaption><strong>Phosphor loop.</strong> Contours, bloom, trails and reactive notes.</figcaption>
         </figure>
         <figure>
-          <video src="videos/waterfall-detail-loop.mp4" poster="screenshots/waterfall-detail.png" width="960" height="540" autoplay muted loop playsinline controls preload="metadata"></video>
+          <video src="videos/waterfall-detail-loop.mp4" poster="screenshots/waterfall-detail.png" width="960" height="540" muted loop playsinline controls preload="metadata" data-autoplay></video>
           <figcaption><strong>Detail loop.</strong> Longer bass analysis and denser frequency sampling.</figcaption>
+        </figure>
+        <figure>
+          <video src="videos/garage-loop.mp4" poster="screenshots/garage.png" width="960" height="540" muted loop playsinline controls preload="metadata" data-autoplay></video>
+          <figcaption><strong>Garage bar loop.</strong> Mirrored split spectra, tide palette, artwork and titles.</figcaption>
+        </figure>
+        <figure>
+          <video src="videos/low-ember-loop.mp4" poster="screenshots/low-ember.png" width="960" height="540" muted loop playsinline controls preload="metadata" data-autoplay></video>
+          <figcaption><strong>Low ember loop.</strong> Shallow sonogram, focused frequency range and bass analysis.</figcaption>
         </figure>
       </div>
 
+      <h3 class="example-subheading">Canvas shapes</h3>
+      <div class="format-grid" role="group" aria-label="Square and portrait video examples">
+        <figure class="format-square">
+          <video src="videos/square-loop.mp4" poster="screenshots/square.png" width="540" height="540" muted loop playsinline controls preload="metadata" data-autoplay></video>
+          <figcaption><strong>Square waterfall.</strong> The centred stereo waterfall fitted to a 1080x1080 canvas.</figcaption>
+        </figure>
+        <figure class="format-portrait">
+          <video src="videos/vertical-neon-loop.mp4" poster="screenshots/vertical-neon.png" width="540" height="960" muted loop playsinline controls preload="metadata" data-autoplay></video>
+          <figcaption><strong>Portrait neon bar.</strong> A mirrored split spectrum in a vertical canvas with a neon palette.</figcaption>
+        </figure>
+      </div>
+
+      <h3 class="example-subheading">Stills and comparisons</h3>
       <div class="gallery" role="group" aria-label="Still image examples">
         <figure>
           <img src="screenshots/phosphor.png" width="1920" height="1080" loading="lazy" alt="Phosphor waterfall with luminous spectral contours and reactive musical notes">
@@ -181,6 +204,14 @@
         <figure>
           <img src="screenshots/waterfall-detail.png" width="1920" height="1080" loading="lazy" alt="Detailed centred waterfall with narrow low-frequency spectral peaks">
           <figcaption><strong>Waterfall detail still.</strong> Narrower bass peaks and brighter quiet harmonics.</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/garage.png" width="960" height="540" loading="lazy" alt="Mirrored cyan and blue bar spectrum over dark sleeve-style artwork with track titles">
+          <figcaption><strong>Garage still.</strong> Custom artwork, titles and frequency-coloured mirrored bars.</figcaption>
+        </figure>
+        <figure>
+          <img src="screenshots/low-ember.png" width="960" height="540" loading="lazy" alt="Ember-coloured low-mode spectrum and shallow sonogram on a black background">
+          <figcaption><strong>Low ember still.</strong> A focused frequency range with warm intensity colours.</figcaption>
         </figure>
         <figure class="wide">
           <img src="screenshots/waterfall-presets.png" width="2448" height="522" loading="lazy" alt="Contact sheet comparing fast, classic and bass analysis presets at the same timestamp">
